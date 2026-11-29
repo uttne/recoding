@@ -54,6 +54,8 @@ if (!isDataURI(wasmBinaryFile)) {
 }
 
 export default defineConfig({
+  // PAGES_BASE is set by the Pages workflow. Unset keeps the dev server and preview at `/`.
+  base: process.env.PAGES_BASE || "/",
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
