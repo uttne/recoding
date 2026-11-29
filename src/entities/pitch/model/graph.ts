@@ -227,11 +227,13 @@ export const PITCH_GRID_CSS = {
 
 export type PitchGridTier = keyof typeof PITCH_GRID_CSS;
 
-/** Same cream for chromatic and scale. Main is opaque, guide stays a visible line. */
+/** One opaque cream for every tier. Chromatic and scale share it; tiers differ only by width. */
+const PITCH_GRID_RGBA = "rgba(243,234,215,1)";
+
 export const PITCH_GRID_COLOR: Record<PitchGridTier, string> = {
-  main: "rgba(243,234,215,1)",
-  middle: "rgba(243,234,215,0.78)",
-  guide: "rgba(243,234,215,0.55)",
+  main: PITCH_GRID_RGBA,
+  middle: PITCH_GRID_RGBA,
+  guide: PITCH_GRID_RGBA,
 };
 
 const WHITE_KEY_PITCH_CLASS = new Set([2, 4, 5, 7, 9, 11]);

@@ -182,8 +182,10 @@ const octave: GraphStyle = {
   pitchSpan: { low: 60, high: 72 },
 };
 
-function widthsFor(strokes: RecordedStroke[], strokeStyle: string): number[] {
-  return strokes.filter((stroke) => stroke.strokeStyle === strokeStyle).map((stroke) => stroke.lineWidth);
+const GRID_COLOR = "rgba(243,234,215,1)";
+
+function horizontalGrid(strokes: RecordedStroke[]): RecordedStroke[] {
+  return strokes.filter((stroke) => stroke.y0 === stroke.y1);
 }
 
 describe("pitch grid weight", () => {
@@ -194,20 +196,20 @@ describe("pitch grid weight", () => {
   it("draws C thicker than the other white keys, and those thicker than the black keys", () => {
     const { ctx, strokes } = recordingContext();
     paintPitchTimeAxes(ctx, 800, 400, 1, 440, { style: { ...octave, scale: { kind: "chromatic" } } });
-    const c = widthsFor(strokes, "rgba(243,234,215,1)");
-    const white = widthsFor(strokes, "rgba(243,234,215,0.78)");
-    const black = widthsFor(strokes, "rgba(243,234,215,0.55)");
+    const grid = horizontalGrid(strokes);
+    const c = grid.filter((stroke) => stroke.lineWidth === pitchGridStroke("main", 1).lineWidth);
+    const white = grid.filter((stroke) => stroke.lineWidth === pitchGridStroke("middle", 1).lineWidth);
+    const black = grid.filter((stroke) => stroke.lineWidth === pitchGridStroke("guide", 1).lineWidth);
     expect(c).toHaveLength(2);
     expect(white).toHaveLength(6);
     expect(black).toHaveLength(5);
-    expect(c[0]).toBe(pitchGridStroke("main", 1).lineWidth);
-    expect(white[0]).toBe(pitchGridStroke("middle", 1).lineWidth);
-    expect(black[0]).toBe(pitchGridStroke("guide", 1).lineWidth);
-    expect(new Set(c)).toEqual(new Set([c[0]]));
-    expect(new Set(white)).toEqual(new Set([white[0]]));
-    expect(new Set(black)).toEqual(new Set([black[0]]));
-    expect(c[0]).toBeGreaterThan(white[0]);
-    expect(white[0]).toBeGreaterThan(black[0]);
+    expect(c.length + white.length + black.length).toBe(grid.length);
+    expect(grid.every((stroke) => stroke.strokeStyle === GRID_COLOR)).toBe(true);
+    expect(pitchGridStroke("main", 1).strokeStyle).toBe(GRID_COLOR);
+    expect(pitchGridStroke("middle", 1).strokeStyle).toBe(GRID_COLOR);
+    expect(pitchGridStroke("guide", 1).strokeStyle).toBe(GRID_COLOR);
+    expect(c[0].lineWidth).toBeGreaterThan(white[0].lineWidth);
+    expect(white[0].lineWidth).toBeGreaterThan(black[0].lineWidth);
     expect(PITCH_GRID_CSS.main).toBeGreaterThan(PITCH_GRID_CSS.middle);
     expect(PITCH_GRID_CSS.middle).toBeGreaterThan(PITCH_GRID_CSS.guide);
     expect(PITCH_GRID_CSS.guide).toBeGreaterThanOrEqual(1);
@@ -218,33 +220,36 @@ describe("pitch grid weight", () => {
     paintPitchTimeAxes(ctx, 800, 400, 1, 440, {
       style: { ...octave, scale: { kind: "chord", root: 0, quality: "major" } },
     });
-    const root = widthsFor(strokes, "rgba(243,234,215,1)");
-    const chord = widthsFor(strokes, "rgba(243,234,215,0.78)");
-    const degree = widthsFor(strokes, "rgba(243,234,215,0.55)");
+    const grid = horizontalGrid(strokes);
+    const root = grid.filter((stroke) => stroke.lineWidth === pitchGridStroke("main", 1).lineWidth);
+    const chord = grid.filter((stroke) => stroke.lineWidth === pitchGridStroke("middle", 1).lineWidth);
+    const degree = grid.filter((stroke) => stroke.lineWidth === pitchGridStroke("guide", 1).lineWidth);
     expect(strokes).toHaveLength(8);
     expect(root).toHaveLength(2);
     expect(chord).toHaveLength(2);
     expect(degree).toHaveLength(4);
-    expect(root[0]).toBe(pitchGridStroke("main", 1).lineWidth);
-    expect(chord[0]).toBe(pitchGridStroke("middle", 1).lineWidth);
-    expect(degree[0]).toBe(pitchGridStroke("guide", 1).lineWidth);
-    expect(root[0]).toBeGreaterThan(chord[0]);
-    expect(chord[0]).toBeGreaterThan(degree[0]);
-    expect(pitchGridStroke("main", 1).strokeStyle).toBe("rgba(243,234,215,1)");
-    expect(pitchGridStroke("guide", 1).strokeStyle).toBe("rgba(243,234,215,0.55)");
+    expect(root.length + chord.length + degree.length).toBe(grid.length);
+    expect(grid.every((stroke) => stroke.strokeStyle === GRID_COLOR)).toBe(true);
+    expect(root[0].lineWidth).toBeGreaterThan(chord[0].lineWidth);
+    expect(chord[0].lineWidth).toBeGreaterThan(degree[0].lineWidth);
+    expect(pitchGridStroke("main", 1).strokeStyle).toBe(GRID_COLOR);
+    expect(pitchGridStroke("middle", 1).strokeStyle).toBe(GRID_COLOR);
+    expect(pitchGridStroke("guide", 1).strokeStyle).toBe(GRID_COLOR);
   });
 
   it("multiplies every grid tier by the device pixel ratio", () => {
     vi.stubGlobal("window", { devicePixelRatio: 2 });
     const { ctx, strokes } = recordingContext();
     paintPitchTimeAxes(ctx, 800, 400, 1, 440, { style: { ...octave, scale: { kind: "chromatic" } } });
-    const c = widthsFor(strokes, "rgba(243,234,215,1)");
-    const white = widthsFor(strokes, "rgba(243,234,215,0.78)");
-    const black = widthsFor(strokes, "rgba(243,234,215,0.55)");
-    expect(c[0]).toBe(PITCH_GRID_CSS.main * 2);
-    expect(white[0]).toBe(PITCH_GRID_CSS.middle * 2);
-    expect(black[0]).toBe(PITCH_GRID_CSS.guide * 2);
-    expect(black[0]).toBeGreaterThan(1);
+    const grid = horizontalGrid(strokes);
+    const c = grid.filter((stroke) => stroke.lineWidth === PITCH_GRID_CSS.main * 2);
+    const white = grid.filter((stroke) => stroke.lineWidth === PITCH_GRID_CSS.middle * 2);
+    const black = grid.filter((stroke) => stroke.lineWidth === PITCH_GRID_CSS.guide * 2);
+    expect(c).toHaveLength(2);
+    expect(white).toHaveLength(6);
+    expect(black).toHaveLength(5);
+    expect(black[0].lineWidth).toBeGreaterThan(1);
+    expect(grid.every((stroke) => stroke.strokeStyle === GRID_COLOR)).toBe(true);
   });
 });
 
