@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PitchPoint } from "../../../audio/engine";
+import { PITCH_GRID_CSS, pitchGridStroke, type GraphStyle } from "./graph";
 import { LoudnessGraph } from "./loudness-graph";
 import { droppedByLevel, keepsLevel, levelDbAt, levelNear, loudnessMarks, loudnessX, loudnessY, rmsToDb, type LevelSample } from "./loudness";
 
@@ -172,6 +173,125 @@ describe("LoudnessGraph", () => {
     graph.draw([point({ time: 1, hz: 440 })], [{ time: 1, rms: 0.1 }], 5);
     expect(arcs).toHaveLength(1);
     expect(arcs[0][2]).toBeCloseTo(3.2, 5);
+  });
+});
+
+type RecordedStroke = { lineWidth: number; strokeStyle: string; x0: number; y0: number; x1: number; y1: number };
+
+function recordingContext(): { ctx: CanvasRenderingContext2D; strokes: RecordedStroke[] } {
+  const strokes: RecordedStroke[] = [];
+  let lineWidth = 1;
+  let strokeStyle = "";
+  let x0 = 0;
+  let y0 = 0;
+  let x1 = 0;
+  let y1 = 0;
+  const ctx = new Proxy({} as CanvasRenderingContext2D, {
+    get(_target, prop) {
+      if (prop === "stroke") return () => strokes.push({ lineWidth, strokeStyle, x0, y0, x1, y1 });
+      if (prop === "moveTo") {
+        return (x: number, y: number) => {
+          x0 = x;
+          y0 = y;
+          x1 = x;
+          y1 = y;
+        };
+      }
+      if (prop === "lineTo") {
+        return (x: number, y: number) => {
+          x1 = x;
+          y1 = y;
+        };
+      }
+      return () => undefined;
+    },
+    set(_target, prop, value) {
+      if (prop === "lineWidth") lineWidth = Number(value);
+      if (prop === "strokeStyle") strokeStyle = String(value);
+      return true;
+    },
+  });
+  return { ctx, strokes };
+}
+
+const octave: GraphStyle = {
+  guides: false,
+  pending: false,
+  distinguish: false,
+  pitchSpan: { low: 60, high: 72 },
+};
+
+const GRID_COLOR = "rgba(243,234,215,1)";
+
+function pitchOfWidth(strokes: RecordedStroke[], lineWidth: number): RecordedStroke[] {
+  return strokes.filter(
+    (stroke) => stroke.x0 === stroke.x1 && stroke.strokeStyle === GRID_COLOR && stroke.lineWidth === lineWidth,
+  );
+}
+
+describe("loudness pitch grid weight", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function draw(style: GraphStyle): RecordedStroke[] {
+    const { ctx, strokes } = recordingContext();
+    const canvas = {
+      width: 800,
+      height: 300,
+      clientWidth: 800,
+      clientHeight: 300,
+      getContext: () => ctx,
+    };
+    new LoudnessGraph(canvas as unknown as HTMLCanvasElement).draw([], [], 1, { style });
+    return strokes;
+  }
+
+  it("uses the same chromatic weights as the time-pitch grid", () => {
+    const strokes = draw({ ...octave, scale: { kind: "chromatic" } });
+    const c = pitchOfWidth(strokes, pitchGridStroke("main", 1).lineWidth);
+    const white = pitchOfWidth(strokes, pitchGridStroke("middle", 1).lineWidth);
+    const black = pitchOfWidth(strokes, pitchGridStroke("guide", 1).lineWidth);
+    expect(c).toHaveLength(2);
+    expect(white).toHaveLength(6);
+    expect(black).toHaveLength(5);
+    expect(c[0].lineWidth).toBeGreaterThan(white[0].lineWidth);
+    expect(white[0].lineWidth).toBeGreaterThan(black[0].lineWidth);
+    expect(pitchGridStroke("main", 1).strokeStyle).toBe(GRID_COLOR);
+    expect(pitchGridStroke("middle", 1).strokeStyle).toBe(GRID_COLOR);
+    expect(pitchGridStroke("guide", 1).strokeStyle).toBe(GRID_COLOR);
+    const levels = strokes.filter((stroke) => stroke.y0 === stroke.y1);
+    expect(levels.length).toBeGreaterThan(0);
+    expect(levels.every((stroke) => stroke.lineWidth === 1)).toBe(true);
+  });
+
+  it("uses the same scale weights as the time-pitch grid", () => {
+    const strokes = draw({ ...octave, scale: { kind: "chord", root: 0, quality: "major" } });
+    const vertical = strokes.filter((stroke) => stroke.x0 === stroke.x1);
+    const root = pitchOfWidth(strokes, pitchGridStroke("main", 1).lineWidth);
+    const chord = pitchOfWidth(strokes, pitchGridStroke("middle", 1).lineWidth);
+    const degree = pitchOfWidth(strokes, pitchGridStroke("guide", 1).lineWidth);
+    expect(vertical).toHaveLength(8);
+    expect(root).toHaveLength(2);
+    expect(chord).toHaveLength(2);
+    expect(degree).toHaveLength(4);
+    expect(root.length + chord.length + degree.length).toBe(vertical.length);
+    expect(vertical.every((stroke) => stroke.strokeStyle === GRID_COLOR)).toBe(true);
+    expect(root[0].lineWidth).toBeGreaterThan(chord[0].lineWidth);
+    expect(chord[0].lineWidth).toBeGreaterThan(degree[0].lineWidth);
+  });
+
+  it("multiplies the pitch lines by the device pixel ratio", () => {
+    vi.stubGlobal("window", { devicePixelRatio: 2 });
+    const strokes = draw({ ...octave, scale: { kind: "chromatic" } });
+    const guide = pitchOfWidth(strokes, PITCH_GRID_CSS.guide * 2);
+    const main = pitchOfWidth(strokes, PITCH_GRID_CSS.main * 2);
+    const middle = pitchOfWidth(strokes, PITCH_GRID_CSS.middle * 2);
+    expect(guide[0].lineWidth).toBe(PITCH_GRID_CSS.guide * 2);
+    expect(main[0].lineWidth).toBe(PITCH_GRID_CSS.main * 2);
+    expect(middle).toHaveLength(6);
+    expect(guide[0].lineWidth).toBeGreaterThan(1);
+    expect(guide[0].strokeStyle).toBe(main[0].strokeStyle);
   });
 });
 
