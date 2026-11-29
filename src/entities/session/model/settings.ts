@@ -6,7 +6,16 @@ import { audioInputOptions, type DetectorId, type MicChoice } from "../../../aud
 import { MPM_FMAX_HZ, MPM_FMIN_HZ } from "../../../audio/mpm";
 import { PYIN_FMAX_HZ, PYIN_FMIN_HZ } from "../../../audio/pyin";
 import { SWIFT_FMAX, SWIFT_FMIN } from "../../../audio/swiftf0";
-import type { FrequencyRange, GraphRanges } from "../../pitch/model/graph";
+import {
+  defaultPitchLines,
+  normalizePitchLines,
+  type FrequencyRange,
+  type GraphRanges,
+  type PitchLineDensity,
+  type PitchLineRole,
+  type PitchLineSettings,
+  type PitchLineStyle,
+} from "../../pitch/model/graph";
 import type { PitchAxisMode } from "../../pitch/model/pitch-axis";
 import { scaleChoiceFromId, scaleChoiceId, type ScaleChoice } from "../../pitch/model/scale";
 import {
@@ -67,6 +76,7 @@ let axisMode: PitchAxisMode = "full";
 let axisLow = DEFAULT_AXIS_LOW;
 let axisHigh = DEFAULT_AXIS_HIGH;
 let axisOctaves = 2;
+let pitchLines: PitchLineSettings = defaultPitchLines();
 let micId = "";
 let mics: MicChoice[] = [];
 let format: AudioFormat = "wav";
@@ -121,6 +131,10 @@ export function getAxisOctaves(): number {
 
 export function getMicId(): string {
   return micId;
+}
+
+export function getPitchLines(): PitchLineSettings {
+  return pitchLines;
 }
 
 export function getMics(): readonly MicChoice[] {
@@ -183,6 +197,7 @@ function currentSettings(): Settings {
     axisHigh,
     axisOctaves,
     micId,
+    pitchLines,
   };
 }
 
@@ -214,6 +229,7 @@ function defaultSettings(): Settings {
     axisHigh: DEFAULT_AXIS_HIGH,
     axisOctaves: 2,
     micId: "",
+    pitchLines: defaultPitchLines(),
   };
 }
 
@@ -232,6 +248,7 @@ export function restoreSettings(): void {
   axisLow = stored.axisLow;
   axisHigh = stored.axisHigh;
   axisOctaves = stored.axisOctaves;
+  pitchLines = stored.pitchLines;
   micId = stored.micId;
   for (const field of CEILING_FIELDS) ceilings[field.id] = stored.ceilings[field.id];
   engine.detector = stored.detector;
@@ -335,6 +352,20 @@ export function setAxisHigh(value: number): void {
 export function resetFixedAxis(): void {
   axisLow = DEFAULT_AXIS_LOW;
   axisHigh = DEFAULT_AXIS_HIGH;
+  remember();
+  sessionPorts().publish();
+}
+
+/** Replaces one pitch-line field. A broken value falls back to that field's preset. */
+export function setPitchLine(density: PitchLineDensity, role: PitchLineRole, patch: Partial<PitchLineStyle>): void {
+  const nextRole = normalizePitchLines({
+    [density]: { [role]: { ...pitchLines[density][role], ...patch } },
+  })[density][role];
+  pitchLines = {
+    sparse: { ...pitchLines.sparse },
+    dense: { ...pitchLines.dense },
+  };
+  pitchLines[density] = { ...pitchLines[density], [role]: nextRole };
   remember();
   sessionPorts().publish();
 }

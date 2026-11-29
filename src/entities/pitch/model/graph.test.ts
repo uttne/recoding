@@ -4,8 +4,12 @@ import {
   PITCH_GRID_CSS,
   PITCH_TRACE_CSS,
   PitchGraph,
+  defaultPitchLines,
   paintPitchTimeAxes,
+  pitchGridLineCount,
   pitchGridStroke,
+  pitchLineBlend,
+  pitchLineStroke,
   pitchVoices,
   type GraphStyle,
 } from "./graph";
@@ -137,19 +141,33 @@ describe("pitchVoices", () => {
   });
 });
 
-type RecordedStroke = { lineWidth: number; strokeStyle: string; x0: number; y0: number; x1: number; y1: number };
+type RecordedStroke = {
+  lineWidth: number;
+  strokeStyle: string;
+  lineDash: number[];
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+};
 
 function recordingContext(): { ctx: CanvasRenderingContext2D; strokes: RecordedStroke[] } {
   const strokes: RecordedStroke[] = [];
   let lineWidth = 1;
   let strokeStyle = "";
+  let lineDash: number[] = [];
   let x0 = 0;
   let y0 = 0;
   let x1 = 0;
   let y1 = 0;
   const ctx = new Proxy({} as CanvasRenderingContext2D, {
     get(_target, prop) {
-      if (prop === "stroke") return () => strokes.push({ lineWidth, strokeStyle, x0, y0, x1, y1 });
+      if (prop === "stroke") return () => strokes.push({ lineWidth, strokeStyle, lineDash: [...lineDash], x0, y0, x1, y1 });
+      if (prop === "setLineDash") {
+        return (segments: number[]) => {
+          lineDash = [...segments];
+        };
+      }
       if (prop === "moveTo") {
         return (x: number, y: number) => {
           x0 = x;
@@ -291,5 +309,107 @@ describe("PitchGraph", () => {
     expect(trace).toHaveLength(1);
     expect(strokes.some((stroke) => stroke.strokeStyle === "#e6d36a")).toBe(false);
     expect(trace[0].lineWidth).toBeGreaterThan(Math.max(...grid.map((stroke) => stroke.lineWidth)));
+  });
+});
+
+describe("pitch line density", () => {
+  it("counts a chromatic octave as twelve semitones and a scale by the tones it draws", () => {
+    expect(pitchGridLineCount(60, 72, { kind: "chromatic" })).toBe(12);
+    expect(pitchGridLineCount(30, 108, { kind: "chromatic" })).toBe(78);
+    expect(pitchGridLineCount(60, 72, { kind: "chord", root: 0, quality: "major" })).toBe(8);
+    expect(pitchGridLineCount(0, 48, { kind: "chord", root: 0, quality: "major" })).toBe(29);
+  });
+
+  it("stays on the sparse side through 12 lines and the dense side from 48", () => {
+    expect(pitchLineBlend(12)).toBe(0);
+    expect(pitchLineBlend(0)).toBe(0);
+    expect(pitchLineBlend(48)).toBe(1);
+    expect(pitchLineBlend(78)).toBe(1);
+    expect(pitchLineBlend(30)).toBeCloseTo(0.5, 5);
+    const midpoint = pitchGridStroke("main", 1, 30);
+    expect(midpoint.strokeStyle).toBe("rgba(243,234,215,0.64)");
+    expect(midpoint.lineWidth).toBe(PITCH_GRID_CSS.main);
+  });
+
+  it("switches the dash at the middle of the blend and keeps interpolating width", () => {
+    const lines = defaultPitchLines();
+    lines.sparse.main = { color: "#ff0000", opacity: 1, dash: "dashed", width: 1 };
+    lines.dense.main = { color: "#0000ff", opacity: 0, dash: "dotted", width: 7 };
+    const below = pitchGridStroke("main", 2, 29, lines);
+    const above = pitchGridStroke("main", 2, 30, lines);
+    expect(below.lineDash).toEqual([16, 10]);
+    expect(above.lineDash).toEqual([3, 7]);
+    expect(below.lineWidth).toBeLessThan(above.lineWidth);
+    expect(above.lineWidth).toBeCloseTo((1 + (7 - 1) * pitchLineBlend(30)) * 2, 5);
+    expect(pitchLineStroke("trace", 1, 12).strokeStyle).toBe("#e6a15c");
+    expect(pitchLineStroke("trace", 1, 12).lineDash).toEqual([]);
+  });
+
+  it("draws the full chromatic axis with the dense preset", () => {
+    const { ctx, strokes } = recordingContext();
+    paintPitchTimeAxes(ctx, 800, 400, 1, 440, { style: { guides: false, pending: false, distinguish: false } });
+    const grid = horizontalGrid(strokes);
+    expect(grid).toHaveLength(79);
+    for (const tier of ["main", "middle", "guide"] as const) {
+      const stroke = pitchGridStroke(tier, 1, 78);
+      const rows = grid.filter((line) => line.lineWidth === stroke.lineWidth);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((line) => line.strokeStyle === stroke.strokeStyle && line.lineDash.length === 0)).toBe(true);
+    }
+    expect(pitchGridStroke("guide", 1, 78).strokeStyle).toBe("rgba(243,234,215,0.05)");
+  });
+
+  it("uses the edited preset on the next draw for both ends of the blend", () => {
+    const lines = defaultPitchLines();
+    lines.sparse.guide = { color: "#00ff00", opacity: 1, dash: "dashed", width: 3 };
+    lines.dense.main = { color: "#336699", opacity: 0.5, dash: "dotted", width: 4 };
+    const { ctx, strokes } = recordingContext();
+    paintPitchTimeAxes(ctx, 800, 400, 1, 440, {
+      style: { ...octave, pitchLines: lines, scale: { kind: "chromatic" } },
+    });
+    const sparseGuide = pitchGridStroke("guide", 1, 12, lines);
+    const guides = horizontalGrid(strokes).filter((stroke) => stroke.lineWidth === sparseGuide.lineWidth);
+    expect(guides.length).toBeGreaterThan(0);
+    expect(guides.every((stroke) => stroke.strokeStyle === "rgba(0,255,0,1)" && stroke.lineDash.join() === "8,5")).toBe(true);
+
+    strokes.length = 0;
+    paintPitchTimeAxes(ctx, 800, 400, 1, 440, {
+      style: { guides: false, pending: false, distinguish: false, pitchLines: lines },
+    });
+    const denseMain = pitchGridStroke("main", 1, 78, lines);
+    const mains = horizontalGrid(strokes).filter((stroke) => stroke.lineWidth === denseMain.lineWidth);
+    expect(mains.length).toBeGreaterThan(0);
+    expect(mains.every((stroke) => stroke.strokeStyle === denseMain.strokeStyle && stroke.lineDash.join() === denseMain.lineDash.join())).toBe(
+      true,
+    );
+  });
+
+  it("keeps detector colors when distinguish is on and uses the sung setting when it is off", () => {
+    const lines = defaultPitchLines();
+    lines.sparse.trace = { color: "#112233", opacity: 1, dash: "solid", width: 6 };
+    lines.dense.trace = { color: "#112233", opacity: 0.4, dash: "dashed", width: 6 };
+    const draw = (style: GraphStyle) => {
+      const { ctx, strokes } = recordingContext();
+      const canvas = {
+        width: 800,
+        height: 400,
+        clientWidth: 800,
+        clientHeight: 400,
+        getContext: () => ctx,
+      };
+      new PitchGraph(canvas as unknown as HTMLCanvasElement).draw(
+        [point({ time: 1, hz: 440, detector: "mpm" }), point({ time: 1.02, hz: 442, detector: "mpm" })],
+        1.02,
+        { style },
+      );
+      return strokes.find((stroke) => stroke.x0 !== stroke.x1 && stroke.y0 !== stroke.y1);
+    };
+    const split = draw({ ...octave, distinguish: true, pitchLines: lines });
+    expect(split?.strokeStyle).toBe("#e6d36a");
+    expect(split?.lineWidth).toBe(PITCH_TRACE_CSS);
+    expect(split?.lineDash).toEqual([]);
+    const unified = draw({ ...octave, distinguish: false, pitchLines: lines });
+    expect(unified?.strokeStyle).toBe("rgba(17,34,51,1)");
+    expect(unified?.lineWidth).toBe(6);
   });
 });

@@ -1,10 +1,40 @@
 import type { DetectorId } from "@/audio/engine";
+import {
+  PITCH_LINE_DASHES,
+  PITCH_LINE_DENSITIES,
+  PITCH_LINE_ROLES,
+  PITCH_LINE_WIDTH_MAX,
+  PITCH_LINE_WIDTH_MIN,
+  type PitchLineDash,
+  type PitchLineDensity,
+  type PitchLineRole,
+  type PitchLineSettings,
+  type PitchLineStyle,
+} from "@/entities/pitch/model/graph";
 import { LEVEL_FLOOR_MAX, LEVEL_FLOOR_MIN, type CeilingId } from "@/entities/session/model/preferences";
 import { Button } from "@/shared/ui/button";
 import { DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/shared/ui/dialog";
 import { NumberField } from "@/shared/ui/number-field";
 import { nativeFieldClass } from "@/shared/ui/native-select";
 import { Switch } from "@/shared/ui/switch";
+
+const DENSITY_LABEL: Record<PitchLineDensity, string> = {
+  sparse: "少ないとき",
+  dense: "多いとき",
+};
+
+const ROLE_LABEL: Record<PitchLineRole, string> = {
+  main: "主線",
+  middle: "中間",
+  guide: "補助線",
+  trace: "歌っている線",
+};
+
+const DASH_LABEL: Record<PitchLineDash, string> = {
+  solid: "実線",
+  dashed: "破線",
+  dotted: "点線",
+};
 
 export function SettingsForm({
   micId,
@@ -28,6 +58,8 @@ export function SettingsForm({
   onDistinguish,
   onPending,
   onGuides,
+  pitchLines,
+  onPitchLine,
   onSaveCsv,
   onClearGraph,
 }: {
@@ -52,6 +84,8 @@ export function SettingsForm({
   onDistinguish: (value: boolean) => void;
   onPending: (value: boolean) => void;
   onGuides: (value: boolean) => void;
+  pitchLines: PitchLineSettings;
+  onPitchLine: (density: PitchLineDensity, role: PitchLineRole, patch: Partial<PitchLineStyle>) => void;
   onSaveCsv: () => void;
   onClearGraph: () => void;
 }) {
@@ -137,6 +171,8 @@ export function SettingsForm({
         <Toggle label="音域のガイド" detail="下限と上限の破線を引き、その外側を暗くします。" checked={guides} onChange={onGuides} />
       </div>
 
+      <PitchLineEditor lines={pitchLines} onPitchLine={onPitchLine} />
+
       <div className="mt-5 flex gap-2">
         <Button type="button" disabled={csvDisabled} onClick={onSaveCsv}>
           CSV を保存
@@ -146,6 +182,120 @@ export function SettingsForm({
         </Button>
       </div>
     </DialogContent>
+  );
+}
+
+function PitchLineEditor({
+  lines,
+  onPitchLine,
+}: {
+  lines: PitchLineSettings;
+  onPitchLine: (density: PitchLineDensity, role: PitchLineRole, patch: Partial<PitchLineStyle>) => void;
+}) {
+  return (
+    <fieldset className="mt-5">
+      <legend className="text-sm text-muted">目盛りの線</legend>
+      <p className="mt-1 text-xs text-muted">
+        画面の線が 12 本以下のときは少ないとき、48 本以上のときは多いときを使い、そのあいだは色と太さを補完します。
+      </p>
+      <div className="mt-3 grid gap-3">
+        {PITCH_LINE_ROLES.map((role) => (
+          <div key={role} className="rounded-xl border border-line px-3 py-3">
+            <div className="text-sm">{ROLE_LABEL[role]}</div>
+            {role === "trace" ? (
+              <p className="mt-1 text-xs text-muted">検出の色分けを切っているときに使います。</p>
+            ) : null}
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              {PITCH_LINE_DENSITIES.map((density) => (
+                <PitchLineFields
+                  key={density}
+                  density={density}
+                  role={role}
+                  style={lines[density][role]}
+                  onPitchLine={onPitchLine}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function PitchLineFields({
+  density,
+  role,
+  style,
+  onPitchLine,
+}: {
+  density: PitchLineDensity;
+  role: PitchLineRole;
+  style: PitchLineStyle;
+  onPitchLine: (density: PitchLineDensity, role: PitchLineRole, patch: Partial<PitchLineStyle>) => void;
+}) {
+  const name = `${DENSITY_LABEL[density]}の${ROLE_LABEL[role]}`;
+  return (
+    <div>
+      <div className="text-xs text-muted">{DENSITY_LABEL[density]}</div>
+      <div className="mt-2 grid gap-3">
+        <label className="block text-sm">
+          <span className="text-muted">色</span>
+          <span className="mt-1 flex h-11 items-center gap-2 rounded-xl border border-line bg-panel px-3">
+            <input
+              type="color"
+              className="h-7 w-10 cursor-pointer border-0 bg-transparent p-0"
+              value={style.color}
+              aria-label={`${name}の色`}
+              onChange={(event) => onPitchLine(density, role, { color: event.target.value })}
+            />
+            <span className="text-xs text-muted">{style.color}</span>
+          </span>
+        </label>
+        <label className="block text-sm">
+          <span className="text-muted">不透明度</span>
+          <span className="mt-1 flex h-11 items-center rounded-xl border border-line bg-panel px-1">
+            <NumberField
+              min={0}
+              max={1}
+              step={0.01}
+              value={style.opacity}
+              inputLabel={`${name}の不透明度`}
+              onCommit={(opacity) => onPitchLine(density, role, { opacity })}
+            />
+          </span>
+        </label>
+        <label className="block text-sm">
+          <span className="text-muted">線種</span>
+          <select
+            className={nativeFieldClass}
+            value={style.dash}
+            aria-label={`${name}の線種`}
+            onChange={(event) => onPitchLine(density, role, { dash: event.target.value as PitchLineDash })}
+          >
+            {PITCH_LINE_DASHES.map((dash) => (
+              <option key={dash} value={dash}>
+                {DASH_LABEL[dash]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm">
+          <span className="text-muted">太さ</span>
+          <span className="mt-1 flex h-11 items-center rounded-xl border border-line bg-panel px-1">
+            <NumberField
+              min={PITCH_LINE_WIDTH_MIN}
+              max={PITCH_LINE_WIDTH_MAX}
+              step={0.1}
+              value={style.width}
+              inputLabel={`${name}の太さ`}
+              onCommit={(width) => onPitchLine(density, role, { width })}
+            />
+            <span className="pr-2 text-muted">px</span>
+          </span>
+        </label>
+      </div>
+    </div>
   );
 }
 

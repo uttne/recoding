@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { defaultPitchLines } from "@/entities/pitch/model/graph";
 import { Dialog } from "@/shared/ui/dialog";
 import { SettingsForm } from "./settings-form";
 
@@ -53,6 +54,8 @@ const meta = {
     onDistinguish: () => undefined,
     onPending: () => undefined,
     onGuides: () => undefined,
+    pitchLines: defaultPitchLines(),
+    onPitchLine: () => undefined,
     onSaveCsv: () => undefined,
     onClearGraph: () => undefined,
   },
