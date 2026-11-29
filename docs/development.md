@@ -56,3 +56,24 @@ PR にレビューレポートと、見た目の変更なら画像が載って�
 ```powershell
 mise exec -- node scripts/check-review-evidence.mjs <PR番号>
 ```
+
+## GitHub Pages
+
+公開先はプロジェクトサイト `https://uttne.github.io/recoding/` である。Pages の Source は GitHub Actions にする。ブランチをソースにせず、`gh-pages` ブランチへ push しない。
+
+`main` への push と、Actions からの `workflow_dispatch` で `.github/workflows/pages.yml` が走る。失敗した公開は、空のコミットを作らず、この手動実行でやり直せる。pull request では公開しない。`workflow_dispatch` も `main` 以外では公開しない。
+
+ランナーに mise は無い。`actions/setup-node` の Node 22 で `npm ci` と `npm run build` を実行する。ビルド結果の `dist/` を `actions/upload-pages-artifact` で上げ、`actions/deploy-pages` で公開する。
+
+Vite の `base` は、環境変数 `PAGES_BASE` があるときだけその値になる。無いときは `/` のままで、`mise exec -- npm run dev` と `mise exec -- npm run preview` は変わらない。Actions では `PAGES_BASE` を `/${{ github.event.repository.name }}/` にする。このリポジトリでは `/recoding/` である。Worker と Worklet は `import.meta.env.BASE_URL` を使う。
+
+同じベースをローカルで確認するときは、環境変数だけを付けてビルドする。
+
+```powershell
+$env:PAGES_BASE = "/recoding/"
+mise exec -- npm run build
+```
+
+`PAGES_BASE` を消してから `mise exec -- npm run build` すると、`dist/index.html` のアセットは `/assets/` から読まれる。`/recoding/` を付けたときは `/recoding/` から読まれる。
+
+GitHub Pages は応答に `Cross-Origin-Opener-Policy` と `Cross-Origin-Embedder-Policy` を付けられない。開発サーバーと `vite preview` では、`vite.config.ts` が `Cross-Origin-Opener-Policy: same-origin` と `Cross-Origin-Embedder-Policy: require-corp` を付けている。Pages ではこのヘッダが付かないため、ONNX の検出器は初期化に失敗し得る。検出器の初期化は Pages 向けに変えていない。
