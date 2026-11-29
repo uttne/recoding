@@ -1,5 +1,6 @@
 import type { AudioFormat } from "../../../audio/encode";
 import type { DetectorId } from "../../../audio/engine";
+import { normalizePitchLines, type PitchLineSettings } from "../../pitch/model/graph";
 import type { PitchAxisMode } from "../../pitch/model/pitch-axis";
 import { scaleChoiceFromId, scaleChoiceId } from "../../pitch/model/scale";
 
@@ -30,6 +31,8 @@ export type Settings = {
   axisHigh: number;
   axisOctaves: number;
   micId: string;
+  /** Sparse and dense color, opacity, dash, and width for each pitch line. */
+  pitchLines: PitchLineSettings;
 };
 
 const STORAGE_KEY = "pitch-recorder-settings";
@@ -114,6 +117,7 @@ export function normalizeSettings(raw: unknown, defaults: Settings): Settings {
     axisHigh,
     axisOctaves: steppedOctaves(source.axisOctaves, defaults.axisOctaves),
     micId,
+    pitchLines: normalizePitchLines(source.pitchLines, defaults.pitchLines),
   };
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PitchPoint } from "../../../audio/engine";
-import { PITCH_GRID_CSS, pitchGridStroke, type GraphStyle } from "./graph";
+import { PITCH_GRID_CSS, defaultPitchLines, pitchGridStroke, type GraphStyle } from "./graph";
 import { LoudnessGraph } from "./loudness-graph";
 import { droppedByLevel, keepsLevel, levelDbAt, levelNear, loudnessMarks, loudnessX, loudnessY, rmsToDb, type LevelSample } from "./loudness";
 
@@ -292,6 +292,36 @@ describe("loudness pitch grid weight", () => {
     expect(middle).toHaveLength(6);
     expect(guide[0].lineWidth).toBeGreaterThan(1);
     expect(guide[0].strokeStyle).toBe(main[0].strokeStyle);
+  });
+
+  it("uses the dense preset for the full axis and leaves the dB lines alone", () => {
+    const strokes = draw({ guides: false, pending: false, distinguish: false });
+    const vertical = strokes.filter((stroke) => stroke.x0 === stroke.x1);
+    const horizontal = strokes.filter((stroke) => stroke.y0 === stroke.y1);
+    expect(vertical).toHaveLength(79);
+    for (const tier of ["main", "middle", "guide"] as const) {
+      const stroke = pitchGridStroke(tier, 1, 78);
+      const rows = vertical.filter((line) => line.lineWidth === stroke.lineWidth);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((line) => line.strokeStyle === stroke.strokeStyle)).toBe(true);
+    }
+    expect(horizontal.length).toBeGreaterThan(0);
+    expect(horizontal.every((stroke) => stroke.lineWidth === 1 && stroke.strokeStyle === "rgba(243,234,215,0.12)")).toBe(true);
+  });
+
+  it("follows a custom preset at the same count as the time-pitch grid", () => {
+    const lines = defaultPitchLines();
+    lines.sparse.main = { color: "#112233", opacity: 1, dash: "solid", width: 4 };
+    lines.sparse.middle.width = 2;
+    const strokes = draw({ ...octave, scale: { kind: "chromatic" }, pitchLines: lines });
+    const vertical = strokes.filter((stroke) => stroke.x0 === stroke.x1);
+    const main = pitchGridStroke("main", 1, 12, lines);
+    const middle = pitchGridStroke("middle", 1, 12, lines);
+    const mains = vertical.filter((stroke) => stroke.lineWidth === main.lineWidth);
+    expect(mains).toHaveLength(2);
+    expect(mains.every((stroke) => stroke.strokeStyle === main.strokeStyle)).toBe(true);
+    expect(vertical.filter((stroke) => stroke.lineWidth === middle.lineWidth)).toHaveLength(6);
+    expect(middle.strokeStyle).toBe(GRID_COLOR);
   });
 });
 

@@ -86,6 +86,8 @@ export type GraphStyle = {
   scale?: ScaleChoice;
   /** Visible MIDI range. Omitted means the full axis. */
   pitchSpan?: { low: number; high: number };
+  /** Sparse and dense pitch-line presets. Omitted uses the built-in defaults. */
+  pitchLines?: PitchLineSettings;
 };
 
 export type GraphFrame = {
@@ -213,7 +215,7 @@ export type PitchTimeLayout = {
 export const PITCH_TRACE_CSS = 4.8;
 
 /**
- * Pitch-grid stroke in CSS pixels, before `devicePixelRatio`.
+ * Sparse pitch-grid stroke in CSS pixels, before `devicePixelRatio`.
  * The steps stay far enough apart that each tier keeps its own pixel width
  * on a 1.25x display, and the sung trace stays thicker than the main line.
  * Main is C, or the scale root. Middle is another white key, or a chord tone.
@@ -227,7 +229,7 @@ export const PITCH_GRID_CSS = {
 
 export type PitchGridTier = keyof typeof PITCH_GRID_CSS;
 
-/** One opaque cream for every tier. Chromatic and scale share it; tiers differ only by width. */
+/** Sparse cream. Dense drawing lowers the alpha; the tiers still share one RGB. */
 const PITCH_GRID_RGBA = "rgba(243,234,215,1)";
 
 export const PITCH_GRID_COLOR: Record<PitchGridTier, string> = {
@@ -235,6 +237,242 @@ export const PITCH_GRID_COLOR: Record<PitchGridTier, string> = {
   middle: PITCH_GRID_RGBA,
   guide: PITCH_GRID_RGBA,
 };
+
+/** At this many lines, or fewer, drawing uses only the sparse preset. */
+export const PITCH_LINE_SPARSE_COUNT = 12;
+/** At this many lines, or more, drawing uses only the dense preset. */
+export const PITCH_LINE_DENSE_COUNT = 48;
+
+export const PITCH_LINE_WIDTH_MIN = 0.5;
+export const PITCH_LINE_WIDTH_MAX = 8;
+
+export const PITCH_LINE_ROLES = ["main", "middle", "guide", "trace"] as const;
+export type PitchLineRole = (typeof PITCH_LINE_ROLES)[number];
+
+export const PITCH_LINE_DASHES = ["solid", "dashed", "dotted"] as const;
+export type PitchLineDash = (typeof PITCH_LINE_DASHES)[number];
+
+export const PITCH_LINE_DENSITIES = ["sparse", "dense"] as const;
+export type PitchLineDensity = (typeof PITCH_LINE_DENSITIES)[number];
+
+export type PitchLineStyle = {
+  /** `#rrggbb`. Opacity is stored beside it. */
+  color: string;
+  opacity: number;
+  dash: PitchLineDash;
+  /** CSS pixels, before `devicePixelRatio`. */
+  width: number;
+};
+
+export type PitchLineSettings = Record<PitchLineDensity, Record<PitchLineRole, PitchLineStyle>>;
+
+export type PitchStroke = {
+  lineWidth: number;
+  strokeStyle: string;
+  lineDash: number[];
+};
+
+const PITCH_LINE_CREAM = "#f3ead7";
+const PITCH_LINE_SUNG = "#e6a15c";
+
+/** CSS-pixel dash lengths. Device pixels are this times `devicePixelRatio`. */
+const PITCH_LINE_DASH_CSS: Record<PitchLineDash, readonly number[]> = {
+  solid: [],
+  dashed: [8, 5],
+  dotted: [1.5, 3.5],
+};
+
+function pitchLine(color: string, opacity: number, width: number): PitchLineStyle {
+  return { color, opacity, dash: "solid", width };
+}
+
+function createPitchLines(): PitchLineSettings {
+  return {
+    sparse: {
+      main: pitchLine(PITCH_LINE_CREAM, 1, PITCH_GRID_CSS.main),
+      middle: pitchLine(PITCH_LINE_CREAM, 1, PITCH_GRID_CSS.middle),
+      guide: pitchLine(PITCH_LINE_CREAM, 1, PITCH_GRID_CSS.guide),
+      trace: pitchLine(PITCH_LINE_SUNG, 1, PITCH_TRACE_CSS),
+    },
+    dense: {
+      main: pitchLine(PITCH_LINE_CREAM, 0.28, PITCH_GRID_CSS.main),
+      middle: pitchLine(PITCH_LINE_CREAM, 0.12, PITCH_GRID_CSS.middle),
+      guide: pitchLine(PITCH_LINE_CREAM, 0.05, PITCH_GRID_CSS.guide),
+      trace: pitchLine(PITCH_LINE_SUNG, 1, PITCH_TRACE_CSS),
+    },
+  };
+}
+
+const BUILTIN_PITCH_LINES = createPitchLines();
+
+function copyPitchLine(style: PitchLineStyle): PitchLineStyle {
+  return { ...style };
+}
+
+/** Built-in sparse and dense presets. Callers may edit the returned object. */
+export function defaultPitchLines(): PitchLineSettings {
+  return {
+    sparse: {
+      main: copyPitchLine(BUILTIN_PITCH_LINES.sparse.main),
+      middle: copyPitchLine(BUILTIN_PITCH_LINES.sparse.middle),
+      guide: copyPitchLine(BUILTIN_PITCH_LINES.sparse.guide),
+      trace: copyPitchLine(BUILTIN_PITCH_LINES.sparse.trace),
+    },
+    dense: {
+      main: copyPitchLine(BUILTIN_PITCH_LINES.dense.main),
+      middle: copyPitchLine(BUILTIN_PITCH_LINES.dense.middle),
+      guide: copyPitchLine(BUILTIN_PITCH_LINES.dense.guide),
+      trace: copyPitchLine(BUILTIN_PITCH_LINES.dense.trace),
+    },
+  };
+}
+
+function isLineRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeLineColor(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const text = value.trim();
+  const hex = /^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.exec(text);
+  if (hex) {
+    let body = hex[1];
+    if (body.length === 3) body = body.split("").map((part) => part + part).join("");
+    if (body.length === 8) body = body.slice(0, 6);
+    return `#${body.toLowerCase()}`;
+  }
+  const rgb = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*[\d.]+\s*)?\)$/i.exec(text);
+  if (!rgb) return fallback;
+  const channels = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  if (channels.some((channel) => !Number.isInteger(channel) || channel > 255)) return fallback;
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function normalizeLineNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) return fallback;
+  return value;
+}
+
+function normalizeLineDash(value: unknown, fallback: PitchLineDash): PitchLineDash {
+  return typeof value === "string" && (PITCH_LINE_DASHES as readonly string[]).includes(value) ? (value as PitchLineDash) : fallback;
+}
+
+/** Keep valid pitch-line fields and replace only the broken ones with `fallback`. */
+export function normalizePitchLines(raw: unknown, fallback: PitchLineSettings = defaultPitchLines()): PitchLineSettings {
+  const source = isLineRecord(raw) ? raw : {};
+  const result = defaultPitchLines();
+  for (const density of PITCH_LINE_DENSITIES) {
+    const group = isLineRecord(source[density]) ? source[density] : {};
+    for (const role of PITCH_LINE_ROLES) {
+      const item = isLineRecord(group[role]) ? group[role] : {};
+      const base = fallback[density][role];
+      result[density][role] = {
+        color: normalizeLineColor(item.color, base.color),
+        opacity: normalizeLineNumber(item.opacity, 0, 1, base.opacity),
+        dash: normalizeLineDash(item.dash, base.dash),
+        width: normalizeLineNumber(item.width, PITCH_LINE_WIDTH_MIN, PITCH_LINE_WIDTH_MAX, base.width),
+      };
+    }
+  }
+  return result;
+}
+
+/**
+ * 0 on the sparse side, 1 on the dense side.
+ * Counts between 12 and 48 use smoothstep.
+ */
+export function pitchLineBlend(count: number): number {
+  if (!Number.isFinite(count) || count <= PITCH_LINE_SPARSE_COUNT) return 0;
+  if (count >= PITCH_LINE_DENSE_COUNT) return 1;
+  const t = (count - PITCH_LINE_SPARSE_COUNT) / (PITCH_LINE_DENSE_COUNT - PITCH_LINE_SPARSE_COUNT);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * How many lines choose the density for this frame.
+ * Chromatic uses the semitone width of the range, so C4–C5 is 12.
+ * A scale uses the scale tones this frame actually draws. The sung line is not counted.
+ */
+export function pitchGridLineCount(midiLow: number, midiHigh: number, scale: ScaleChoice | undefined): number {
+  if (!(midiHigh > midiLow)) return 0;
+  if (!scale || scale.kind === "chromatic") return midiHigh - midiLow;
+  const first = Math.ceil(midiLow);
+  const last = Math.floor(midiHigh);
+  let count = 0;
+  for (let midi = first; midi <= last; midi++) {
+    const pitchClass = ((midi % 12) + 12) % 12;
+    if (scaleRole(pitchClass, scale)) count += 1;
+  }
+  return count;
+}
+
+function hexChannels(hex: string): [number, number, number] {
+  return [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+  ];
+}
+
+function mixHex(from: string, to: string, t: number): string {
+  const a = hexChannels(from);
+  const b = hexChannels(to);
+  const channels = a.map((channel, index) => Math.round(channel + (b[index] - channel) * t));
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function formatAlpha(alpha: number): string {
+  const rounded = Math.round(alpha * 10000) / 10000;
+  if (rounded === 0) return "0";
+  if (rounded === 1) return "1";
+  return String(rounded);
+}
+
+function strokeColor(style: PitchLineStyle): string {
+  const [r, g, b] = hexChannels(style.color);
+  const alpha = formatAlpha(style.opacity);
+  if (alpha === "1" && style.color === PITCH_LINE_SUNG) return PITCH_LINE_SUNG;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function mixLine(sparse: PitchLineStyle, dense: PitchLineStyle, blend: number): PitchLineStyle {
+  if (blend <= 0) return sparse;
+  if (blend >= 1) return dense;
+  return {
+    color: mixHex(sparse.color, dense.color, blend),
+    opacity: sparse.opacity + (dense.opacity - sparse.opacity) * blend,
+    dash: blend < 0.5 ? sparse.dash : dense.dash,
+    width: sparse.width + (dense.width - sparse.width) * blend,
+  };
+}
+
+/** Resolved stroke. `count` is `pitchGridLineCount`. Width and dash are CSS pixels times `ratio`. */
+export function pitchLineStroke(
+  role: PitchLineRole,
+  ratio: number,
+  count = 0,
+  lines?: PitchLineSettings,
+): PitchStroke {
+  const resolved = lines ?? BUILTIN_PITCH_LINES;
+  const style = mixLine(resolved.sparse[role], resolved.dense[role], pitchLineBlend(count));
+  return {
+    lineWidth: style.width * ratio,
+    strokeStyle: strokeColor(style),
+    lineDash: PITCH_LINE_DASH_CSS[style.dash].map((length) => length * ratio),
+  };
+}
+
+export function applyPitchStroke(ctx: CanvasRenderingContext2D, stroke: PitchStroke): void {
+  ctx.lineWidth = stroke.lineWidth;
+  ctx.strokeStyle = stroke.strokeStyle;
+  ctx.setLineDash(stroke.lineDash);
+  ctx.lineCap = stroke.lineDash.length > 0 ? "round" : "butt";
+}
+
+export function resetPitchStroke(ctx: CanvasRenderingContext2D): void {
+  ctx.setLineDash([]);
+  ctx.lineCap = "butt";
+}
 
 const WHITE_KEY_PITCH_CLASS = new Set([2, 4, 5, 7, 9, 11]);
 
@@ -253,11 +491,8 @@ export function scaleGridTier(role: ScaleRole): PitchGridTier {
   return "guide";
 }
 
-export function pitchGridStroke(tier: PitchGridTier, ratio: number): { lineWidth: number; strokeStyle: string } {
-  return {
-    lineWidth: PITCH_GRID_CSS[tier] * ratio,
-    strokeStyle: PITCH_GRID_COLOR[tier],
-  };
+export function pitchGridStroke(tier: PitchGridTier, ratio: number, count = 0, lines?: PitchLineSettings): PitchStroke {
+  return pitchLineStroke(tier, ratio, count, lines);
 }
 
 export function pitchPixelRatio(): number {
@@ -310,14 +545,14 @@ export function paintPitchTimeAxes(
   ctx.textBaseline = "middle";
 
   const scale = frame.style?.scale ?? { kind: "chromatic" as const };
+  const lineCount = pitchGridLineCount(midiLow, midiHigh, scale);
+  const pitchLines = frame.style?.pitchLines;
   for (let midi = Math.ceil(midiLow); midi <= Math.floor(midiHigh); midi++) {
     const y = yAt(midi);
     const pitchClass = ((midi % 12) + 12) % 12;
     if (scale.kind === "chromatic") {
       const tier = chromaticGridTier(pitchClass);
-      const stroke = pitchGridStroke(tier, ratio);
-      ctx.lineWidth = stroke.lineWidth;
-      ctx.strokeStyle = stroke.strokeStyle;
+      applyPitchStroke(ctx, pitchGridStroke(tier, ratio, lineCount, pitchLines));
       ctx.beginPath();
       ctx.moveTo(plotLeft, y);
       ctx.lineTo(plotLeft + plotWidth, y);
@@ -332,9 +567,7 @@ export function paintPitchTimeAxes(
     }
     const role = scaleRole(pitchClass, scale);
     if (!role) continue;
-    const stroke = pitchGridStroke(scaleGridTier(role), ratio);
-    ctx.lineWidth = stroke.lineWidth;
-    ctx.strokeStyle = stroke.strokeStyle;
+    applyPitchStroke(ctx, pitchGridStroke(scaleGridTier(role), ratio, lineCount, pitchLines));
     ctx.beginPath();
     ctx.moveTo(plotLeft, y);
     ctx.lineTo(plotLeft + plotWidth, y);
@@ -344,6 +577,7 @@ export function paintPitchTimeAxes(
     ctx.textAlign = "right";
     ctx.fillText(noteName(midi), plotLeft - 8 * ratio, y);
   }
+  resetPitchStroke(ctx);
 
   if (pendingFrom != null && pendingFrom < now && ranges) {
     const xFor = (time: number) => pitchTimeX(time, now, plotLeft, plotWidth);
@@ -444,17 +678,26 @@ export class PitchGraph {
     const layout = paintPitchTimeAxes(this.ctx, this.canvas.width, this.canvas.height, now, this.a4, frame);
     const { ctx } = this;
     const { ratio, plotLeft, plotTop, plotWidth, plotHeight, midiLow, midiHigh } = layout;
-    ctx.lineWidth = PITCH_TRACE_CSS * ratio;
+    const distinguish = frame.style?.distinguish !== false;
+    const trace = distinguish
+      ? null
+      : pitchLineStroke(
+          "trace",
+          ratio,
+          pitchGridLineCount(midiLow, midiHigh, frame.style?.scale),
+          frame.style?.pitchLines,
+        );
+    ctx.lineWidth = trace ? trace.lineWidth : PITCH_TRACE_CSS * ratio;
+    ctx.setLineDash(trace ? trace.lineDash : []);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    const distinguish = frame.style?.distinguish !== false;
     for (const voice of pitchVoices(points, now, this.a4, {
       splitProvisional: distinguish,
       levels,
       levelFloor: frame.levelFloor,
     })) {
       ctx.beginPath();
-      ctx.strokeStyle = pointColor(voice.detector, voice.provisional, distinguish);
+      ctx.strokeStyle = trace ? trace.strokeStyle : pointColor(voice.detector, voice.provisional, distinguish);
       const first = voice.points[0];
       ctx.moveTo(pitchTimeX(first.time, now, plotLeft, plotWidth), pitchY(first.midi, midiLow, midiHigh, plotTop, plotHeight, true));
       for (let i = 1; i < voice.points.length; i++) {
@@ -469,6 +712,7 @@ export class PitchGraph {
 
     const playhead = plotLeft + plotWidth;
     ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
     ctx.strokeStyle = "rgba(243,234,215,0.35)";
     ctx.lineWidth = ratio;
     ctx.beginPath();

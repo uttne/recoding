@@ -17,6 +17,7 @@ import {
   getDistinguish,
   getGuides,
   getPending,
+  getPitchLines,
   getScale,
   ranges,
 } from "./settings";
@@ -169,6 +170,7 @@ export function mountStage(root: HTMLElement, canvases: {
         guides: getGuides(),
         pending: getPending(),
         scale: getScale(),
+        pitchLines: getPitchLines(),
         ...(pitchSpan ? { pitchSpan } : {}),
       },
     };

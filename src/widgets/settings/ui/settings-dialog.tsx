@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { getPitchLines, setPitchLine } from "@/entities/session/model/settings";
 import {
   CEILING_FIELDS,
   DETECTORS,
@@ -43,6 +44,7 @@ function SettingsFormConnection() {
   const pending = useSessionSlice((state) => state.pending);
   const guides = useSessionSlice((state) => state.guides);
   const csvDisabled = useSessionSlice((state) => state.csvDisabled);
+  const [pitchLines, setPitchLines] = useState(getPitchLines);
   useEffect(() => {
     void refreshMics();
   }, []);
@@ -76,6 +78,11 @@ function SettingsFormConnection() {
       onDistinguish={setDistinguish}
       onPending={setPending}
       onGuides={setGuides}
+      pitchLines={pitchLines}
+      onPitchLine={(density, role, patch) => {
+        setPitchLine(density, role, patch);
+        setPitchLines(getPitchLines());
+      }}
       onSaveCsv={saveCsv}
       onClearGraph={clearGraph}
     />

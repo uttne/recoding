@@ -5,15 +5,19 @@ import {
   MIDI_LOW,
   WINDOW_SECONDS,
   UNIFIED_PITCH_COLOR,
+  applyPitchStroke,
+  chromaticGridTier,
   detectorColor,
   detectorLimitLabel,
-  pointColor,
-  viewMidiHigh,
-  chromaticGridTier,
+  pitchGridLineCount,
   pitchGridStroke,
+  pointColor,
+  resetPitchStroke,
   scaleGridTier,
+  viewMidiHigh,
   type FrequencyRange,
   type GraphFrame,
+  type PitchLineSettings,
 } from "./graph";
 import { scaleRole, type ScaleChoice } from "./scale";
 import { DB_CEIL, DB_FLOOR, loudnessMarks, loudnessX, loudnessY, type LevelSample } from "./loudness";
@@ -34,6 +38,7 @@ export class LoudnessGraph {
   private midiHigh = MIDI_HIGH;
   private distinguish = true;
   private scale: ScaleChoice = { kind: "chromatic" };
+  private pitchLines: PitchLineSettings | undefined;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
@@ -58,6 +63,7 @@ export class LoudnessGraph {
     const guides = frame.style?.guides !== false;
     this.distinguish = frame.style?.distinguish !== false;
     this.scale = frame.style?.scale ?? { kind: "chromatic" };
+    this.pitchLines = frame.style?.pitchLines;
     const requested = frame.style?.pitchSpan;
     this.midiLow = requested && requested.high > requested.low ? requested.low : MIDI_LOW;
     this.midiHigh = requested && requested.high > requested.low ? requested.high : viewMidiHigh(ranges, this.a4);
@@ -115,6 +121,8 @@ export class LoudnessGraph {
   private drawPitchGrid(left: number, top: number, width: number, height: number, ratio: number): void {
     const { ctx } = this;
     const bottom = top + height;
+    const lineCount = pitchGridLineCount(this.midiLow, this.midiHigh, this.scale);
+    const pitchLines = this.pitchLines;
     for (let midi = Math.ceil(this.midiLow); midi <= Math.floor(this.midiHigh); midi++) {
       const x = loudnessX(midi, left, width, this.midiLow, this.midiHigh);
       const pitchClass = ((midi % 12) + 12) % 12;
@@ -124,9 +132,7 @@ export class LoudnessGraph {
       };
       if (this.scale.kind === "chromatic") {
         const tier = chromaticGridTier(pitchClass);
-        const stroke = pitchGridStroke(tier, ratio);
-        ctx.lineWidth = stroke.lineWidth;
-        ctx.strokeStyle = stroke.strokeStyle;
+        applyPitchStroke(ctx, pitchGridStroke(tier, ratio, lineCount, pitchLines));
         ctx.beginPath();
         ctx.moveTo(x, top);
         ctx.lineTo(x, bottom);
@@ -140,9 +146,7 @@ export class LoudnessGraph {
       }
       const role = scaleRole(pitchClass, this.scale);
       if (!role) continue;
-      const stroke = pitchGridStroke(scaleGridTier(role), ratio);
-      ctx.lineWidth = stroke.lineWidth;
-      ctx.strokeStyle = stroke.strokeStyle;
+      applyPitchStroke(ctx, pitchGridStroke(scaleGridTier(role), ratio, lineCount, pitchLines));
       ctx.beginPath();
       ctx.moveTo(x, top);
       ctx.lineTo(x, bottom);
@@ -152,6 +156,7 @@ export class LoudnessGraph {
       labelAt();
       ctx.fillText(noteName(midi), x, bottom + 6 * ratio);
     }
+    resetPitchStroke(ctx);
     ctx.textBaseline = "middle";
   }
 

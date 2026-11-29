@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { defaultPitchLines } from "../../pitch/model/graph";
 import { loadSettings, normalizeSettings, saveSettings, type Settings } from "./preferences";
 
 const defaults: Settings = {
@@ -17,6 +18,7 @@ const defaults: Settings = {
   axisHigh: 72,
   axisOctaves: 2,
   micId: "",
+  pitchLines: defaultPitchLines(),
 };
 
 function memory() {
@@ -101,6 +103,40 @@ describe("settings storage", () => {
     expect(next.format).toBe("flac");
     expect(next.detector).toBe("mpm");
     expect(normalizeSettings({ levelFloor: "loud" }, defaults).levelFloor).toBe(-40);
+  });
+
+  it("restores only the broken pitch-line field and keeps the rest", () => {
+    const next = normalizeSettings(
+      {
+        format: "flac",
+        detector: "pyin",
+        pitchLines: {
+          sparse: {
+            main: { color: "nope", opacity: 0.4, dash: "dashed", width: 3 },
+            middle: "wide",
+          },
+          dense: {
+            guide: { opacity: 0, color: "rgb(1, 2, 3)", dash: "dotted", width: 0.5 },
+            trace: { opacity: 2, color: "#123456", width: 9, dash: "wavy" },
+          },
+        },
+      },
+      defaults,
+    );
+    expect(next.format).toBe("flac");
+    expect(next.detector).toBe("pyin");
+    expect(next.a4).toBe(440);
+    expect(next.pitchLines.sparse.main).toEqual({ color: "#f3ead7", opacity: 0.4, dash: "dashed", width: 3 });
+    expect(next.pitchLines.sparse.middle).toEqual(defaults.pitchLines.sparse.middle);
+    expect(next.pitchLines.sparse.guide).toEqual(defaults.pitchLines.sparse.guide);
+    expect(next.pitchLines.sparse.trace).toEqual(defaults.pitchLines.sparse.trace);
+    expect(next.pitchLines.dense.guide).toEqual({ color: "#010203", opacity: 0, dash: "dotted", width: 0.5 });
+    expect(next.pitchLines.dense.trace.color).toBe("#123456");
+    expect(next.pitchLines.dense.trace.opacity).toBe(defaults.pitchLines.dense.trace.opacity);
+    expect(next.pitchLines.dense.trace.width).toBe(defaults.pitchLines.dense.trace.width);
+    expect(next.pitchLines.dense.trace.dash).toBe(defaults.pitchLines.dense.trace.dash);
+    expect(next.pitchLines.dense.main).toEqual(defaults.pitchLines.dense.main);
+    expect(normalizeSettings({}, defaults).pitchLines).toEqual(defaults.pitchLines);
   });
 
   it("uses the defaults when the stored text is not JSON", () => {
