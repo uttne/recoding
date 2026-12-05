@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PitchPoint } from "../../../audio/engine";
+import { METRONOME_MARK_COLOR, METRONOME_MARK_CSS } from "./graph";
 import { RibbonGraph } from "./ribbon-graph";
 import {
   CORE_PX,
@@ -231,5 +232,50 @@ describe("RibbonGraph", () => {
     );
     expect(fills).toHaveLength(HALO_LAYERS);
     expect(Math.max(...fills)).toBeCloseTo(HALO_MAX_PX * 2, 1);
+  });
+
+  it("draws the same thin click mark as the pitch graph, and skips times outside the window", () => {
+    const strokes: Array<{ lineWidth: number; strokeStyle: string; x0: number; x1: number }> = [];
+    let lineWidth = 1;
+    let strokeStyle = "";
+    let x0 = 0;
+    let x1 = 0;
+    const ctx = new Proxy(
+      {},
+      {
+        get(_target, prop) {
+          if (prop === "stroke") return () => strokes.push({ lineWidth, strokeStyle, x0, x1 });
+          if (prop === "moveTo") {
+            return (x: number) => {
+              x0 = x;
+              x1 = x;
+            };
+          }
+          if (prop === "lineTo") return (x: number) => { x1 = x; };
+          return () => undefined;
+        },
+        set(_target, prop, value) {
+          if (prop === "lineWidth") lineWidth = Number(value);
+          if (prop === "strokeStyle") strokeStyle = String(value);
+          return true;
+        },
+      },
+    );
+    const canvas = {
+      width: 800,
+      height: 400,
+      clientWidth: 800,
+      clientHeight: 400,
+      getContext: () => ctx,
+    };
+    const graph = new RibbonGraph(canvas as unknown as HTMLCanvasElement);
+    graph.draw([], [], 8, {
+      metronomeMarks: [0, 4, 8, 9],
+      style: { guides: false, pending: false, distinguish: false },
+    });
+    const marks = strokes.filter((stroke) => stroke.strokeStyle === METRONOME_MARK_COLOR);
+    expect(marks).toHaveLength(3);
+    expect(marks.every((stroke) => stroke.lineWidth === METRONOME_MARK_CSS && stroke.x0 === stroke.x1)).toBe(true);
+    expect(strokes.some((stroke) => stroke.lineWidth === CORE_PX)).toBe(false);
   });
 });

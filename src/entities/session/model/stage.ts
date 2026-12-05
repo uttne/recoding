@@ -19,6 +19,7 @@ import {
   getPending,
   getPitchLines,
   getScale,
+  getTempo,
   ranges,
 } from "./settings";
 
@@ -103,6 +104,121 @@ export function resetFollow(): void {
   followAt = 0;
 }
 
+/** Same instant `mountStage` paints with. Click marks use this clock, not the wall clock. */
+export function graphNow(): number {
+  return Math.max(sessionPorts().getClock(), points.at(-1)?.time ?? 0);
+}
+
+const metronomeMarks: number[] = [];
+let metronomeContext: AudioContext | null = null;
+let metronomeTimer: ReturnType<typeof setTimeout> | null = null;
+let metronomeTick: (() => void) | null = null;
+let metronomeRunning = false;
+
+export function recordMetronomeMark(time: number): void {
+  if (!Number.isFinite(time)) return;
+  const last = metronomeMarks[metronomeMarks.length - 1];
+  if (last === time) return;
+  metronomeMarks.push(time);
+}
+
+/** Clicks still inside the 8 second window. Older ones, and ones ahead of a clock jump, are dropped. */
+export function metronomeMarksForFrame(now: number): readonly number[] {
+  if (!Number.isFinite(now)) return metronomeMarks;
+  const oldest = now - WINDOW_SECONDS;
+  let write = 0;
+  for (let read = 0; read < metronomeMarks.length; read++) {
+    const time = metronomeMarks[read];
+    if (time < oldest || time > now) continue;
+    metronomeMarks[write] = time;
+    write += 1;
+  }
+  metronomeMarks.length = write;
+  return metronomeMarks;
+}
+
+export function metronomeIsRunning(): boolean {
+  return metronomeRunning;
+}
+
+function clickContext(): AudioContext {
+  if (metronomeContext) return metronomeContext;
+  const AudioCtx = window.AudioContext;
+  metronomeContext = new AudioCtx();
+  return metronomeContext;
+}
+
+/** A short tick on this context's destination. It is not the microphone or the playback graph. */
+function playClick(ctx: AudioContext): void {
+  const when = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(1760, when);
+  gain.gain.setValueAtTime(0.001, when);
+  gain.gain.exponentialRampToValueAtTime(0.18, when + 0.002);
+  gain.gain.exponentialRampToValueAtTime(0.001, when + 0.03);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(when);
+  osc.stop(when + 0.04);
+}
+
+function clearMetronomeTimer(): void {
+  if (metronomeTimer === null) return;
+  clearTimeout(metronomeTimer);
+  metronomeTimer = null;
+}
+
+function scheduleNextClick(): void {
+  clearMetronomeTimer();
+  if (!metronomeRunning || !metronomeContext || !metronomeTick) return;
+  const intervalMs = (60 / getTempo()) * 1000;
+  const tick = metronomeTick;
+  const ctx = metronomeContext;
+  metronomeTimer = setTimeout(() => {
+    metronomeTimer = null;
+    if (!metronomeRunning) return;
+    playClick(ctx);
+    tick();
+    scheduleNextClick();
+  }, intervalMs);
+}
+
+/**
+ * Resume the click context from the caller's gesture, click once, then keep the interval.
+ * Does not start by itself, and does not clear marks that are already on the graph.
+ */
+export async function startMetronome(tick: () => void): Promise<void> {
+  if (metronomeRunning) return;
+  metronomeRunning = true;
+  metronomeTick = tick;
+  const ctx = clickContext();
+  try {
+    if (ctx.state === "suspended") await ctx.resume();
+    if (!metronomeRunning) return;
+    playClick(ctx);
+    tick();
+    scheduleNextClick();
+  } catch (error) {
+    metronomeRunning = false;
+    clearMetronomeTimer();
+    throw error;
+  }
+}
+
+/** Stop scheduling. Marks stay until they leave the time window. */
+export function stopMetronome(): void {
+  metronomeRunning = false;
+  clearMetronomeTimer();
+}
+
+/** The wait until the next click becomes one new interval, measured from this call. */
+export function rescheduleMetronome(): void {
+  if (!metronomeRunning) return;
+  scheduleNextClick();
+}
+
 function pendingFrom(): number | null {
   const { engine, getEngagedAt } = sessionPorts();
   if (!engine.running || !LAGGING.has(engine.detector)) return null;
@@ -159,12 +275,13 @@ export function mountStage(root: HTMLElement, canvases: {
   observer.observe(root);
   let frame = 0;
   const paint = () => {
-    const now = Math.max(sessionPorts().getClock(), points.at(-1)?.time ?? 0);
+    const now = graphNow();
     const pitchSpan = visiblePitchSpan(now);
     const graphFrame = {
       pendingFrom: getPending() ? pendingFrom() : null,
       ranges: ranges(),
       levelFloor: getLevelFloor(),
+      metronomeMarks: metronomeMarksForFrame(now),
       style: {
         distinguish: getDistinguish(),
         guides: getGuides(),

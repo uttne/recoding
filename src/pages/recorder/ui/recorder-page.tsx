@@ -5,6 +5,7 @@ import { MicButton } from "@/features/microphone/ui/mic-button";
 import { PitchAxis } from "@/features/pitch-axis/ui/pitch-axis";
 import { PlaybackControls } from "@/features/playback/ui/playback-controls";
 import { RecordButton } from "@/features/record/ui/record-button";
+import { Metronome } from "@/features/metronome/ui/metronome";
 import { LibraryToggle } from "@/features/recording-library/ui/library-toggle";
 import { ScaleControl } from "@/features/scale/ui/scale-control";
 import { ViewSwitch } from "@/features/view/ui/view-switch";
@@ -36,6 +37,7 @@ export function RecorderPage() {
         }
         secondary={
           <>
+            <Metronome />
             <ScaleControl />
             <PitchAxis />
             <div className="flex flex-wrap items-center gap-1.5 md:gap-2">

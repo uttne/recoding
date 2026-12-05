@@ -6,6 +6,9 @@ import { scaleRole, type ScaleChoice, type ScaleRole } from "./scale";
 export const MIDI_LOW = 30;
 export const MIDI_HIGH = 108;
 export const WINDOW_SECONDS = 8;
+/** Narrower than the one-CSS-pixel playhead at the right edge, and a different color. */
+export const METRONOME_MARK_CSS = 0.5;
+export const METRONOME_MARK_COLOR = "rgba(126, 208, 203, 0.9)";
 const GUTTER = 56;
 
 const COLOR: Record<DetectorId, string> = {
@@ -97,6 +100,11 @@ export type GraphFrame = {
   style?: GraphStyle;
   /** dBFS. A voiced point quieter than this breaks the line. Omitted draws every voiced point. */
   levelFloor?: number;
+  /**
+   * Metronome clicks on the same clock as `now`.
+   * Drawn by the shared time axis. The loudness graph does not read this.
+   */
+  metronomeMarks?: readonly number[];
 };
 
 /** A pitch the time-pitch line keeps. Several voices can share one timestamp. */
@@ -610,7 +618,38 @@ export function paintPitchTimeAxes(
     drawLimit(ctx, active.fmax, ranges.active, "上限", "right", plotLeft, plotTop, plotWidth, plotHeight, ratio, a4, yOpen, distinguish);
   }
 
+  paintMetronomeMarks(ctx, frame.metronomeMarks, now, plotLeft, plotTop, plotWidth, plotHeight, ratio);
+
   return { ratio, plotLeft, plotTop, plotWidth, plotHeight, midiLow, midiHigh };
+}
+
+function paintMetronomeMarks(
+  ctx: CanvasRenderingContext2D,
+  marks: readonly number[] | undefined,
+  now: number,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  ratio: number,
+): void {
+  if (!marks || marks.length === 0) return;
+  const oldest = now - WINDOW_SECONDS;
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = METRONOME_MARK_COLOR;
+  ctx.lineWidth = METRONOME_MARK_CSS * ratio;
+  ctx.setLineDash([]);
+  ctx.lineCap = "butt";
+  for (const time of marks) {
+    if (time < oldest || time > now) continue;
+    const x = pitchTimeX(time, now, left, width);
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, top + height);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawLimit(
