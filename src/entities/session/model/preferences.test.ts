@@ -19,6 +19,7 @@ const defaults: Settings = {
   axisOctaves: 2,
   micId: "",
   pitchLines: defaultPitchLines(),
+  tempo: 60,
 };
 
 function memory() {
@@ -55,6 +56,7 @@ describe("settings storage", () => {
       axisHigh: 64,
       axisOctaves: 1.5,
       micId: "mic-a",
+      tempo: 144,
     };
     saveSettings(saved, storage);
     expect(loadSettings(defaults, storage)).toEqual(saved);
@@ -137,6 +139,22 @@ describe("settings storage", () => {
     expect(next.pitchLines.dense.trace.dash).toBe(defaults.pitchLines.dense.trace.dash);
     expect(next.pitchLines.dense.main).toEqual(defaults.pitchLines.dense.main);
     expect(normalizeSettings({}, defaults).pitchLines).toEqual(defaults.pitchLines);
+  });
+
+  it("restores only a broken tempo and keeps the other choices", () => {
+    expect(normalizeSettings({}, defaults).tempo).toBe(60);
+    expect(normalizeSettings({ tempo: 30, format: "flac" }, defaults).tempo).toBe(30);
+    expect(normalizeSettings({ tempo: 240 }, defaults).tempo).toBe(240);
+    expect(normalizeSettings({ tempo: 90 }, defaults).tempo).toBe(90);
+    const next = normalizeSettings({ tempo: 60.5, format: "flac", detector: "mpm" }, defaults);
+    expect(next.tempo).toBe(60);
+    expect(next.format).toBe("flac");
+    expect(next.detector).toBe("mpm");
+    expect(normalizeSettings({ tempo: "120", a4: 442 }, defaults).tempo).toBe(60);
+    expect(normalizeSettings({ tempo: "120", a4: 442 }, defaults).a4).toBe(442);
+    expect(normalizeSettings({ tempo: 29 }, defaults).tempo).toBe(60);
+    expect(normalizeSettings({ tempo: 241 }, defaults).tempo).toBe(60);
+    expect(normalizeSettings({ tempo: Number.NaN }, defaults).tempo).toBe(60);
   });
 
   it("uses the defaults when the stored text is not JSON", () => {

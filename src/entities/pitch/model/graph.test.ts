@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PitchPoint } from "../../../audio/engine";
 import {
+  METRONOME_MARK_COLOR,
+  METRONOME_MARK_CSS,
   PITCH_GRID_CSS,
   PITCH_TRACE_CSS,
   PitchGraph,
@@ -411,5 +413,61 @@ describe("pitch line density", () => {
     const unified = draw({ ...octave, distinguish: false, pitchLines: lines });
     expect(unified?.strokeStyle).toBe("rgba(17,34,51,1)");
     expect(unified?.lineWidth).toBe(6);
+  });
+});
+
+function metronomeMarks(strokes: RecordedStroke[]): RecordedStroke[] {
+  return strokes.filter((stroke) => stroke.strokeStyle === METRONOME_MARK_COLOR && stroke.x0 === stroke.x1);
+}
+
+describe("metronome marks", () => {
+  const quiet = { guides: false, pending: false, distinguish: false } as const;
+
+  it("draws clicks inside the window and leaves the grid colors alone", () => {
+    const { ctx, strokes } = recordingContext();
+    const now = 8;
+    paintPitchTimeAxes(ctx, 800, 400, now, 440, {
+      metronomeMarks: [now - 8, now - 4, now, now - 8.01, now + 0.01],
+      style: { ...octave, ...quiet, scale: { kind: "chromatic" } },
+    });
+    const marks = metronomeMarks(strokes);
+    const grid = horizontalGrid(strokes);
+    expect(marks).toHaveLength(3);
+    expect(marks.every((stroke) => stroke.lineWidth === METRONOME_MARK_CSS && stroke.y0 !== stroke.y1)).toBe(true);
+    expect(grid).toHaveLength(13);
+    expect(grid.every((stroke) => stroke.strokeStyle === GRID_COLOR)).toBe(true);
+    const xs = marks.map((stroke) => stroke.x0).sort((a, b) => a - b);
+    expect(xs[1] - xs[0]).toBeCloseTo(xs[2] - xs[1], 5);
+    expect(xs[1] - xs[0]).toBeGreaterThan(0);
+  });
+
+  it("slides a click left as now advances and stays thinner than the playhead", () => {
+    const { ctx, strokes } = recordingContext();
+    const canvas = {
+      width: 800,
+      height: 400,
+      clientWidth: 800,
+      clientHeight: 400,
+      getContext: () => ctx,
+    };
+    const graph = new PitchGraph(canvas as unknown as HTMLCanvasElement);
+    const click = 4;
+    graph.draw([], 8, { metronomeMarks: [click], style: quiet });
+    const first = metronomeMarks(strokes);
+    const playhead = strokes.filter((stroke) => stroke.strokeStyle === "rgba(243,234,215,0.35)" && stroke.x0 === stroke.x1);
+    expect(first).toHaveLength(1);
+    expect(playhead).toHaveLength(1);
+    expect(first[0].lineWidth).toBeLessThan(playhead[0].lineWidth);
+    expect(playhead[0].lineWidth).toBe(1);
+    expect(first[0].x0).toBeLessThan(playhead[0].x0);
+    expect(Math.abs(first[0].y1 - first[0].y0)).toBeCloseTo(Math.abs(playhead[0].y1 - playhead[0].y0), 5);
+
+    strokes.length = 0;
+    graph.draw([], 10, { metronomeMarks: [click], style: quiet });
+    const later = metronomeMarks(strokes);
+    expect(later).toHaveLength(1);
+    expect(later[0].x0).toBeLessThan(first[0].x0);
+    expect(later[0].strokeStyle).toBe(METRONOME_MARK_COLOR);
+    expect(later[0].lineWidth).toBe(METRONOME_MARK_CSS);
   });
 });

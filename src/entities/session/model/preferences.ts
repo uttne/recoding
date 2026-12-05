@@ -13,6 +13,11 @@ export const LEVEL_FLOOR_MAX = 0;
 /** Room noise and other small sounds stay off the pitch line until the control is lowered. */
 export const DEFAULT_LEVEL_FLOOR = -40;
 
+/** Metronome tempo in beats per minute. The ends are included. */
+export const TEMPO_MIN = 30;
+export const TEMPO_MAX = 240;
+export const DEFAULT_TEMPO = 60;
+
 /** Choices that should look the same the next time this browser opens the app. */
 export type Settings = {
   format: AudioFormat;
@@ -33,6 +38,8 @@ export type Settings = {
   micId: string;
   /** Sparse and dense color, opacity, dash, and width for each pitch line. */
   pitchLines: PitchLineSettings;
+  /** Beats per minute. Integers from 30 through 240. Whether the click is running is not stored. */
+  tempo: number;
 };
 
 const STORAGE_KEY = "pitch-recorder-settings";
@@ -86,6 +93,12 @@ function midi(value: unknown, fallback: number): number {
   return Math.min(127, Math.max(0, Math.round(value)));
 }
 
+/** Integers inside the range stay. Decimals, strings, and anything else use the fallback. */
+function whole(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) return fallback;
+  return value;
+}
+
 /** Drop unknown or out-of-range fields and keep the rest of a saved settings object. */
 export function normalizeSettings(raw: unknown, defaults: Settings): Settings {
   const source = isRecord(raw) ? raw : {};
@@ -118,6 +131,7 @@ export function normalizeSettings(raw: unknown, defaults: Settings): Settings {
     axisOctaves: steppedOctaves(source.axisOctaves, defaults.axisOctaves),
     micId,
     pitchLines: normalizePitchLines(source.pitchLines, defaults.pitchLines),
+    tempo: whole(source.tempo, TEMPO_MIN, TEMPO_MAX, defaults.tempo),
   };
 }
 

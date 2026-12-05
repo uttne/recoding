@@ -20,8 +20,11 @@ import type { PitchAxisMode } from "../../pitch/model/pitch-axis";
 import { scaleChoiceFromId, scaleChoiceId, type ScaleChoice } from "../../pitch/model/scale";
 import {
   DEFAULT_LEVEL_FLOOR,
+  DEFAULT_TEMPO,
   LEVEL_FLOOR_MAX,
   LEVEL_FLOOR_MIN,
+  TEMPO_MAX,
+  TEMPO_MIN,
   loadSettings,
   saveSettings,
   type CeilingId,
@@ -29,7 +32,7 @@ import {
   type ViewId,
 } from "./preferences";
 import { sessionPorts } from "./runtime";
-import { resetFollow } from "./stage";
+import { rescheduleMetronome, resetFollow } from "./stage";
 
 export const CEILING_FIELDS: { id: CeilingId; label: string; min: number; max: number }[] = [
   { id: "acf2", label: "ACF2+", min: 100, max: 8000 },
@@ -80,6 +83,7 @@ let pitchLines: PitchLineSettings = defaultPitchLines();
 let micId = "";
 let mics: MicChoice[] = [];
 let format: AudioFormat = "wav";
+let tempo = DEFAULT_TEMPO;
 
 export function getA4(): number {
   return a4;
@@ -145,6 +149,10 @@ export function getFormat(): AudioFormat {
   return format;
 }
 
+export function getTempo(): number {
+  return tempo;
+}
+
 export function basicMonoCeiling(): number {
   return ceilings["basic-mono"];
 }
@@ -198,6 +206,7 @@ function currentSettings(): Settings {
     axisOctaves,
     micId,
     pitchLines,
+    tempo,
   };
 }
 
@@ -230,6 +239,7 @@ function defaultSettings(): Settings {
     axisOctaves: 2,
     micId: "",
     pitchLines: defaultPitchLines(),
+    tempo: DEFAULT_TEMPO,
   };
 }
 
@@ -250,6 +260,7 @@ export function restoreSettings(): void {
   axisOctaves = stored.axisOctaves;
   pitchLines = stored.pitchLines;
   micId = stored.micId;
+  tempo = stored.tempo;
   for (const field of CEILING_FIELDS) ceilings[field.id] = stored.ceilings[field.id];
   engine.detector = stored.detector;
   engine.micId = stored.micId;
@@ -282,6 +293,17 @@ export function setA4(next: number): void {
   a4 = next;
   remember();
   sessionPorts().publish();
+}
+
+/** Stores an integer tempo. A typed fraction is rounded. The next click then waits one new interval. */
+export function setTempo(next: number): void {
+  if (!Number.isFinite(next)) return;
+  const bpm = Math.round(next);
+  if (bpm < TEMPO_MIN || bpm > TEMPO_MAX || bpm === tempo) return;
+  tempo = bpm;
+  remember();
+  sessionPorts().publish();
+  rescheduleMetronome();
 }
 
 /** Stores the floor. The session publishes after it refreshes the note on screen. */

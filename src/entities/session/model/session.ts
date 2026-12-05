@@ -32,6 +32,7 @@ import {
   getMics,
   getPending,
   getScaleId,
+  getTempo,
   getView,
   refreshMics,
   restoreSettings,
@@ -90,6 +91,8 @@ export type Snapshot = {
   axisLow: number;
   axisHigh: number;
   axisOctaves: number;
+  /** Beats per minute. Running and click times stay out of this snapshot. */
+  tempo: number;
   micId: string;
   mics: readonly MicChoice[];
   csvDisabled: boolean;
@@ -114,6 +117,7 @@ export {
   setMic,
   setPending,
   setScale,
+  setTempo,
   setView,
 } from "./settings";
 
@@ -180,6 +184,7 @@ function build(): Snapshot {
     axisLow: getAxisLow(),
     axisHigh: getAxisHigh(),
     axisOctaves: getAxisOctaves(),
+    tempo: getTempo(),
     micId: getMicId(),
     mics: getMics(),
     csvDisabled: pointCount() === 0,
