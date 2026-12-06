@@ -2,6 +2,8 @@
 
 ブラウザだけで動く音程レコーダーです。マイクの波形から基本周波数を推定し、直近 8 秒を一画面のグラフに描きます。初期の検出は ACF2+→Basic で、ほかの検出器は設定から選べます。音声も推定結果もサーバーへ送りません。
 
+公開しているサイトは [https://uttne.github.io/recoding/](https://uttne.github.io/recoding/) で、公開の手順は [development.md](development.md) の「GitHub Pages」にあります。
+
 この文書は、コードを初めて開いた人がどこを読めばよいか分かるところまでを担当します。環境の入れ方とコマンドは [development.md](development.md)、処理のつながりは [architecture.md](architecture.md)、検出器の契約は [detectors.md](detectors.md) です。
 
 ## 前提
