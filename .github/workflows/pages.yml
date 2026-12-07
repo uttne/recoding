@@ -28,6 +28,7 @@ jobs:
       - name: Build
         env:
           PAGES_BASE: "/${{ github.event.repository.name }}/"
+          VITE_GOOGLE_CLIENT_ID: "${{ vars.GOOGLE_CLIENT_ID }}"
         run: npm run build
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

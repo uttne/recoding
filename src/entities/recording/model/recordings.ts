@@ -3,7 +3,7 @@ import { floatToInt16 } from "../../../audio/pcm";
 import { encodeWav } from "../../../audio/wav";
 
 const DB_NAME = "pitch-recorder";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export type RecordingFile = {
   id: string;
@@ -25,6 +25,10 @@ interface RecordingDB extends DBSchema {
     key: string;
     value: ArrayBuffer;
   };
+  pitches: {
+    key: string;
+    value: string;
+  };
 }
 
 let opening: Promise<IDBPDatabase<RecordingDB>> | null = null;
@@ -32,10 +36,13 @@ let opening: Promise<IDBPDatabase<RecordingDB>> | null = null;
 function database(): Promise<IDBPDatabase<RecordingDB>> {
   if (!opening) {
     opening = openDB<RecordingDB>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        const files = db.createObjectStore("files", { keyPath: "id" });
-        files.createIndex("by-created", "createdAt");
-        db.createObjectStore("blobs");
+      upgrade(db, oldVersion) {
+        if (oldVersion < 1) {
+          const files = db.createObjectStore("files", { keyPath: "id" });
+          files.createIndex("by-created", "createdAt");
+          db.createObjectStore("blobs");
+        }
+        if (oldVersion < 2) db.createObjectStore("pitches");
       },
     }).catch((error: unknown) => {
       opening = null;
@@ -60,10 +67,16 @@ async function unusedName(db: IDBPDatabase<RecordingDB>, base: string): Promise<
 }
 
 /**
- * One recording is two IndexedDB records: a directory row in `files`, and the WAV bytes in `blobs`.
- * Listing reads only the directory, so it does not pull the audio into memory.
+ * One recording is a directory row in `files`, the WAV bytes in `blobs`, and an optional pitch CSV in `pitches`.
+ * Listing reads only the directory, so it does not pull the audio or the pitch text into memory.
+ * `pitchCsv` is omitted for takes saved before pitch was stored. An empty string is not written for those.
  */
-export async function saveRecording(samples: Float32Array, sampleRate: number, createdAt = Date.now()): Promise<RecordingFile> {
+export async function saveRecording(
+  samples: Float32Array,
+  sampleRate: number,
+  createdAt = Date.now(),
+  pitchCsv?: string,
+): Promise<RecordingFile> {
   if (samples.length === 0 || sampleRate <= 0) throw new Error("保存する音がありません");
   const pcm = floatToInt16(samples);
   const wav = encodeWav(pcm, sampleRate);
@@ -75,9 +88,10 @@ export async function saveRecording(samples: Float32Array, sampleRate: number, c
     sampleRate,
     frames: pcm.length,
   };
-  const tx = db.transaction(["files", "blobs"], "readwrite");
+  const tx = db.transaction(["files", "blobs", "pitches"], "readwrite");
   await tx.objectStore("files").put(file);
   await tx.objectStore("blobs").put(wav.buffer, file.id);
+  if (pitchCsv !== undefined) await tx.objectStore("pitches").put(pitchCsv, file.id);
   await tx.done;
   return file;
 }
@@ -96,10 +110,17 @@ export async function readRecording(id: string): Promise<StoredRecording | null>
   return { ...file, wav: new Uint8Array(wav) };
 }
 
+export async function readPitch(id: string): Promise<string | null> {
+  const db = await database();
+  const csv = await db.get("pitches", id);
+  return csv ?? null;
+}
+
 export async function deleteRecording(id: string): Promise<void> {
   const db = await database();
-  const tx = db.transaction(["files", "blobs"], "readwrite");
+  const tx = db.transaction(["files", "blobs", "pitches"], "readwrite");
   await tx.objectStore("files").delete(id);
   await tx.objectStore("blobs").delete(id);
+  await tx.objectStore("pitches").delete(id);
   await tx.done;
 }

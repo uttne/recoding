@@ -45,6 +45,15 @@ export function graphPoints(): readonly PitchPoint[] {
   return points;
 }
 
+/** Points still in memory at or after `start`, with the level remembered for each point. */
+export function pointsSince(start: number): { point: PitchPoint; db: number | null }[] {
+  const rows: { point: PitchPoint; db: number | null }[] = [];
+  for (const point of points) {
+    if (point.time >= start) rows.push({ point, db: pitchLevelDb(point) });
+  }
+  return rows;
+}
+
 /** dBFS captured with the point. Null when that chunk had no usable level. */
 export function pitchLevelDb(point: PitchPoint): number | null {
   return levelByPoint.get(point) ?? null;
