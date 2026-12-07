@@ -1,9 +1,10 @@
 import { renderDownload } from "../../../audio/download";
 import { int16ToFloat } from "../../../audio/pcm";
 import { decodeWav } from "../../../audio/wav";
+import { formatPitchCsv } from "../../recording/model/pitch-csv";
 import { deleteRecording, listRecordings, readRecording, saveRecording, type RecordingFile } from "../../recording/model/recordings";
-import { getFormat } from "./settings";
-import { clearPlaybackSeries } from "./stage";
+import { getA4, getFormat, getLevelFloor } from "./settings";
+import { clearPlaybackSeries, pointsSince } from "./stage";
 import { sessionPorts } from "./runtime";
 
 let selectedId: string | null = null;
@@ -47,19 +48,27 @@ export async function reloadRecordings(): Promise<void> {
   sessionPorts().publish();
 }
 
-export async function storeCapture(captured: { samples: Float32Array; sampleRate: number } | null): Promise<void> {
+export async function storeCapture(
+  captured: { samples: Float32Array; sampleRate: number } | null,
+  startedAt: number | null,
+): Promise<void> {
   const { engine, publish, setStatus } = sessionPorts();
   if (!captured || captured.samples.length === 0) {
     setStatus(engine.mode === "mic" ? "マイクを聞いています" : "録音する音がありませんでした");
     publish();
     return;
   }
+  const csv = formatPitchCsv(startedAt == null ? [] : pointsSince(startedAt), {
+    floor: getLevelFloor(),
+    a4: getA4(),
+    origin: startedAt ?? 0,
+  });
   storing = true;
   publish();
   setStatus("録音を保存しています");
   publish();
   try {
-    const file = await saveRecording(captured.samples, captured.sampleRate);
+    const file = await saveRecording(captured.samples, captured.sampleRate, Date.now(), csv);
     selectedId = file.id;
     await reloadRecordings();
     setStatus("録音を保存しました");

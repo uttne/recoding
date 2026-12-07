@@ -26,9 +26,14 @@
 
 録音を停止
   └ 録音バッファを 16 bit PCM の WAV にする
-       └ IndexedDB
+       └ IndexedDB pitch-recorder（version 2）
             ├ files … 名前、時刻、サンプルレート、フレーム数
-            └ blobs … WAV のバイト列
+            ├ blobs … WAV のバイト列
+            └ pitches … その録音のピッチ CSV。キーは録音 id
+
+Google Drive へ保存
+  └ 選んだ録音の WAV とピッチ CSV を、利用者のマイドライブ直下へコピー
+       └ 端末内の files / blobs / pitches はそのまま残す
 
 保存した録音の再生
   └ blobs の WAV を Float32 に戻す
@@ -39,7 +44,9 @@
 
 Worklet から `destination` まで繋がないと、ブラウザがこのグラフを処理しないことがあります。マイクのときは音をスピーカーへ戻さないため、間の Gain は 0 です。保存した録音を再生するときは、同じ Worklet に加えて `destination` へ直接繋ぎ、音が聞こえます。メトロノームのクリックは、この取り込み用の AudioContext とは別の AudioContext で短い音を `destination` へ出します。Worklet にも、録音の `captureChunks` にも、再生中の音源にも繋ぎません。開始を押した操作でその Context を `resume` し、ページを開いただけでは鳴らしません。
 
-「録音を停止」を押すと、`onChunk` が溜めたコピーを 16 bit に量子化し、WAV として IndexedDB へ書きます。マイクを聞いているだけではバッファは空です。`idb` で開くデータベース名は `pitch-recorder` です。`files` が目録、`blobs` がファイル本体です。再生は WAV を Float32 に戻して `AudioBufferSource` で鳴らし、解析用のサンプルクロックは 0 からやり直しです。前のセッションの推論が遅れて返っても、セッションを始めるときに進めた印と違うものは捨てます。マイクを止めた直後の SwiftF0 の `flush` は、次のセッションが始まる前ならそのまま点になります。
+「録音を停止」を押すと、`onChunk` が溜めたコピーを 16 bit に量子化し、WAV として IndexedDB へ書きます。同じ操作で、その録音のピッチ CSV も書きます。録音開始時のセッション時計を覚え、停止時にその時刻以上の点だけを対象にします。`time_s` は録音開始からの秒です。列は `time_s,detector,pitch_hz,midi,note,confidence,voiced` のままで、大きさで落とす規則は画面の「CSV を保存」と同じ `droppedByLevel` と、その時点のレベル床です。点は `stage.ts` がメモリに持っているものだけを使い、表示中の 8 秒には限りません。マイクを聞いているだけではバッファは空です。`idb` で開くデータベース名は `pitch-recorder` で、version は 2 です。`files` が目録、`blobs` が WAV、`pitches` がピッチ CSV の文字列です。一覧の `listRecordings` は `files` だけを読み、`blobs` も `pitches` も読みません。削除は WAV とピッチを同じトランザクションで消します。この version より前に保存された録音にはピッチの行が無く、空の CSV では埋めません。再生は WAV を Float32 に戻して `AudioBufferSource` で鳴らし、解析用のサンプルクロックは 0 からやり直しです。前のセッションの推論が遅れて返っても、セッションを始めるときに進めた印と違うものは捨てます。マイクを止めた直後の SwiftF0 の `flush` は、次のセッションが始まる前ならそのまま点になります。
+
+「Google Drive に保存」は、一覧で選んだ録音の追加コピーです。読むのは `import.meta.env.VITE_GOOGLE_CLIENT_ID` だけで、前後の空白を捨てて空なら未設定です。未設定のときは Google も Drive も呼ばず、ヘッダーの状態表示に「クライアント ID が設定されていません」と出します。クライアント ID があるときは、保存を押した時点で `https://accounts.google.com/gsi/client` を読み、Google Identity Services のトークン方式（`google.accounts.oauth2.initTokenClient`）でサインインします。リダイレクト URI は使いません。スコープは `https://www.googleapis.com/auth/drive.file` だけです。アクセストークンはメモリだけに置き、localStorage にも IndexedDB にも残しません。ピッチ CSV が端末に無い録音は送りません。送るときは Drive API v3 の multipart upload をブラウザの `fetch` で行い、マイドライブ直下に `{名前}.wav` と `{名前}.csv` を作ります。`parents` は付けません。端末内の録音は残し、再生と削除は今のままです。削除しても Drive 側は消しません。開発サーバーの `Cross-Origin-Opener-Policy` は変えません。
 
 ダウンロードの WAV は、保存してあるバイト列をそのまま返します。FLAC は libflacjs の wasm ビルドです。`vite.config.ts` がその wasm の URL をエンコーダへ渡すので、Worker は隣のファイル名を探しません。MP3 は @breezystack/lamejs です。どちらも `encode.worker.ts` が符号化します。Worker を起動できないときだけ、同じ符号化をメインスレッドでやり直します。MP3 は 192 kbps です。LAME が受け取れないサンプルレートのときだけ、符号化の前に 48 kHz へ変換します。
 
@@ -51,7 +58,7 @@ Worklet から `destination` まで繋がないと、ブラウザがこのグラ
 
 ## 時刻
 
-点の `time` は、マイク開始からの秒です。サンプル数を `AudioContext.sampleRate` で割った値で、`performance.now()` ではありません。マイクを止めて再開しても、この秒は続き、画面の点も残ります。保存した録音の再生だけは 0 秒から始め、始めるときに画面の点を消します。
+点の `time` は、マイク開始からの秒です。サンプル数を `AudioContext.sampleRate` で割った値で、`performance.now()` ではありません。マイクを止めて再開しても、この秒は続き、画面の点も残ります。保存した録音の再生だけは 0 秒から始め、始めるときに画面の点を消します。録音として残すピッチの `time_s` は、このセッション時計ではなく、録音開始からの秒です。
 
 SwiftF0 のフレーム時刻は 16 kHz ストリームの先頭が 0 秒です。モデルの準備が遅れてストリームを後から作った場合、`PitchEngine` が `swiftOrigin` を足し、マイク開始からの秒に揃えます。SwiftF0 の点は公式実装どおり 176 ms 遅れて確定するので、同じ瞬間の ACF2+ より左に出ます。推論は `src/audio/swiftf0.worker.ts` の `InferenceSession` が行います。メインスレッドは音声バッファのコピーを渡し、`pitch` と `confidence` を受け取ります。点の時刻は動かしません。
 
@@ -80,7 +87,7 @@ SwiftF0 のモデル読み込みはページ表示時の `preloadModel()` で始
 | app | `src/app` | React の起点と、Tailwind の `@theme` |
 | pages | `src/pages/recorder` | ヘッダー、ステージ、録音一覧、フッターの組み立て |
 | widgets | `src/widgets` | ヘッダー、フッター、ステージ、設定ダイアログ、録音一覧 |
-| features | `src/features` | マイク、録音、再生、表示、スケール、音程の範囲、ダウンロード、一覧の開閉 |
+| features | `src/features` | マイク、録音、再生、表示、スケール、音程の範囲、ダウンロード、一覧の開閉、Google Drive へのコピー |
 | entities | `src/entities` | セッション、録音ファイル、ピッチの計算と描画 |
 | shared | `src/shared` | ボタン、ダイアログ、Switch、Input。色は `@theme` のトークン |
 | audio | `src/audio` | 検出器と符号化。画面を層に分けたときもここは動かしていない |
@@ -91,7 +98,7 @@ UI の import は `@/` です。`tsconfig.json` と `vite.config.ts` がこれ�
 
 点、チャンクの RMS、追従の窓、メトロノームのクリック時刻は React の state にも props にも載せません。`Stage` は時間、帯、大きさの 3 枚のキャンバスを常にマウントし、`mountStage` に渡します。`mountStage` が `requestAnimationFrame` で 3 つのグラフを描き、ステージの `ResizeObserver` で内部解像度を合わせます。表示中でないキャンバスは `invisible` です。ヘッダーの音量メーターは `bindMeter` が受け取った要素の `scaleX` を、点の購読とは別に動かします。
 
-操作は、見た目とセッションへの接続を分けます。`ViewTabs`、`ScaleSelect`、`PitchAxisControl`、`RecordingEntries` は値とコールバックだけを受けます。`ViewSwitch`、`ScaleControl`、`PitchAxis` が `useSessionSlice` と `set*` を渡します。Storybook は見た目の側を `src/**/*.stories.tsx` に置きます。ストーリーは `session.ts` を値として import しません。型だけの import はモジュールを実行しないので、録音ファイルの型は使えます。`npm run build` の `tsc` はストーリーを型チェックから外しています。Storybook の Vite は `ort-runtime` と `flac-wasm` を外し、開発サーバーの COOP / COEP ヘッダも付けません。
+操作は、見た目とセッションへの接続を分けます。`ViewTabs`、`ScaleSelect`、`PitchAxisControl`、`RecordingEntries`、`DriveSaveButton` は値とコールバックだけを受けます。`ViewSwitch`、`ScaleControl`、`PitchAxis`、`DriveSaveControl` が `useSessionSlice` と保存の操作を渡します。Storybook は見た目の側を `src/**/*.stories.tsx` に置きます。ストーリーは `session.ts` を値として import しません。型だけの import はモジュールを実行しないので、録音ファイルの型は使えます。`npm run build` の `tsc` はストーリーを型チェックから外しています。Storybook の Vite は `ort-runtime` と `flac-wasm` を外し、開発サーバーの COOP / COEP ヘッダも付けません。
 
 `src/shared/ui` は shadcn/ui の形（`cva`、`cn`、Radix）で、Button、IconButton、Dialog、Switch、Input、Label を手で書いてあります。色は `src/app/styles/index.css` の `@theme` です。背景は `#14110e`、文字は `#f3ead7`、アクセントは `#e6a15c` です。shadcn のパッケージは依存に入っていません。`components.json` は部品の置き場所を示すだけで、CLI で部品を足すとこのトークンを上書きします。スケールと音名の一覧は、端末の `select` です。
 
@@ -164,7 +171,8 @@ SwiftF0、Tiny-CREPE、Basic Pitch は、それぞれ別の Worker で `onnxrunt
 | 共通のボタンやダイアログ | `src/shared/ui`。色は `src/app/styles/index.css` の `@theme` |
 | 音名やボタンの文言 | `src/entities/session/model/session.ts` のスナップショット |
 | 設定の保存 | `src/entities/session/model/preferences.ts` |
-| IndexedDB の録音ファイル | `src/entities/recording/model/recordings.ts` |
+| IndexedDB の録音ファイルとピッチ CSV | `src/entities/recording/model/recordings.ts` |
+| Google Drive へのコピー | `src/features/drive` |
 | WAV、FLAC、MP3 | `src/audio/wav.ts`、`src/audio/encode.ts`、`src/audio/encode.worker.ts` |
 | 線の色、見える音域、何秒分描くか | `src/entities/pitch/model/graph.ts`。帯は `ribbon-graph.ts`、大きさは `loudness-graph.ts`、追従の窓は `pitch-axis.ts`。呼び出しは `session.ts` の `mountStage` |
 | マイクの制約、16 ms の間隔、再生 | `src/audio/engine.ts` |

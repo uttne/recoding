@@ -1,5 +1,6 @@
 import { selectRecording } from "@/entities/session/model/session";
 import { useSessionSlice } from "@/entities/session/model/use-session";
+import { DriveSaveControl } from "@/features/drive/ui/drive-save-control";
 import { CloseIcon } from "@/shared/ui/icons";
 import { IconButton } from "@/shared/ui/icon-button";
 import { RecordingEntries } from "./recording-entries";
@@ -12,6 +13,9 @@ export function RecordingPanel({ open, onClose }: { open: boolean; onClose: () =
     <>
       <aside className="hidden min-h-0 w-60 shrink-0 flex-col border-l border-line md:flex" aria-label="保存した録音">
         <RecordingEntries files={files} selectedId={selectedId} playingId={playingId} onSelect={selectRecording} />
+        <div className="shrink-0 border-t border-line p-3">
+          <DriveSaveControl />
+        </div>
       </aside>
       {open ? (
         <div className="fixed inset-0 z-30 md:hidden">
@@ -23,6 +27,9 @@ export function RecordingPanel({ open, onClose }: { open: boolean; onClose: () =
               </IconButton>
             </div>
             <RecordingEntries files={files} selectedId={selectedId} playingId={playingId} onSelect={selectRecording} />
+            <div className="shrink-0 border-t border-line p-3">
+              <DriveSaveControl />
+            </div>
           </aside>
         </div>
       ) : null}

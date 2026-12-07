@@ -2,6 +2,7 @@ import type { AudioFormat } from "../../../audio/encode";
 import { PitchEngine, type DetectorId, type MicChoice, type PitchPoint } from "../../../audio/engine";
 import { centsOff, hzToMidi, noteName } from "../../../audio/notes";
 import { droppedByLevel } from "../../pitch/model/loudness";
+import { formatPitchCsv } from "../../recording/model/pitch-csv";
 import type { RecordingFile } from "../../recording/model/recordings";
 import type { PitchAxisMode } from "../../pitch/model/pitch-axis";
 import {
@@ -129,6 +130,8 @@ const SCORED = new Set<DetectorId>(["swiftf0", "mpm", "pyin", "crepe", "basic-mo
 
 let clock = 0;
 let engagedAt = 0;
+/** Session clock when the current take started. Pitch rows are points at or after this time. */
+let takeStartedAt: number | null = null;
 let armingMic = false;
 let armingRecord = false;
 let lastPoint: PitchPoint | null = null;
@@ -296,7 +299,9 @@ export async function toggleMic(): Promise<void> {
 export async function toggleRecord(): Promise<void> {
   if (isStoring() || armingMic || armingRecord || isStartingPlayback()) return;
   if (engine.recording) {
-    await storeCapture(engine.takeRecording());
+    const startedAt = takeStartedAt;
+    takeStartedAt = null;
+    await storeCapture(engine.takeRecording(), startedAt);
     return;
   }
   armingRecord = true;
@@ -308,6 +313,7 @@ export async function toggleRecord(): Promise<void> {
       await refreshMics();
     }
     engine.startRecording();
+    takeStartedAt = clock;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     statusText = `録音を開始できませんでした: ${message}`;
@@ -330,35 +336,11 @@ export function setLevelFloor(next: number): void {
 }
 
 export function saveCsv(): void {
-  const lines = ["time_s,detector,pitch_hz,midi,note,confidence,voiced"];
-  const floor = getLevelFloor();
-  for (const point of graphPoints()) {
-    if (droppedByLevel(point, pitchLevelDb(point), floor)) continue;
-    const events = point.pitches?.length
-      ? point.pitches
-      : point.hz == null
-        ? []
-        : [{ hz: point.hz, confidence: point.confidence }];
-    if (events.length === 0) {
-      lines.push(`${point.time.toFixed(4)},${point.detector},,,${point.confidence.toFixed(3)},false`);
-      continue;
-    }
-    for (const event of events) {
-      const midi = hzToMidi(event.hz, getA4());
-      lines.push(
-        [
-          point.time.toFixed(4),
-          point.detector,
-          event.hz.toFixed(2),
-          midi.toFixed(3),
-          noteName(midi),
-          event.confidence.toFixed(3),
-          "true",
-        ].join(","),
-      );
-    }
-  }
-  const blob = new Blob([`\uFEFF${lines.join("\n")}\n`], { type: "text/csv;charset=utf-8" });
+  const text = formatPitchCsv(
+    graphPoints().map((point) => ({ point, db: pitchLevelDb(point) })),
+    { floor: getLevelFloor(), a4: getA4(), origin: 0 },
+  );
+  const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

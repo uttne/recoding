@@ -2,7 +2,7 @@
 
 ※本ファイルの内容が `docs/review/common-criteria.md` と競合する場合は、**本ファイルを優先する**。
 
-このリポジトリはブラウザだけで動く音程レコーダーである。TypeScript、React、Vite で、サーバーもデータベースも無い。コマンドは `docs/development.md` に従い、mise を通す。ESLint、Prettier、Biome の設定と npm script は無い。
+このリポジトリはブラウザだけで動く音程レコーダーである。TypeScript、React、Vite で、アプリ専用のサーバーは無い。コマンドは `docs/development.md` に従い、mise を通す。ESLint、Prettier、Biome の設定と npm script は無い。
 
 ## 1. 必須チェックコマンド
 
@@ -47,21 +47,21 @@ UI の import は `@/` とし、`tsconfig.json` と `vite.config.ts` が `src/` 
 - ピッチの点、チャンクの RMS、追従の窓は React の state にも props にも載せない。`Stage` はキャンバスを `mountStage` に渡し、描画は `requestAnimationFrame` のままにする。キャンバスの幅と高さは React から設定せず、`ResizeObserver` に任せる。
 - ヘッダーの音量メーターは `bindMeter` が DOM を直接動かす。点の購読でメーターを描き直さない。
 - 設定の保存は `src/entities/session/model/preferences.ts` である。範囲外の保存値は読み飛ばし、その項目だけ初期値に戻す。録音の選択や、マイクが開いているかは残さない。
-- 録音の音声は IndexedDB `pitch-recorder` の `files` と `blobs` だけに置く。サーバーへ送らない。ピッチの点も送らない。
+- 録音の WAV は IndexedDB `pitch-recorder` の `files` と `blobs` に置く。ピッチの CSV は同じデータベースの `pitches` に、録音 id ごとに置く。一覧は `files` だけを読む。アプリ専用のサーバーへは送らない。音声とピッチを送ってよい相手は、サインインした利用者の Google Drive だけである。
 - `public/ort/` をコミットしない。`onnxruntime-web` は 1.21.0 の wasm ビルドで、開発中は `vite.config.ts` の `ortRuntime` が `/ort/` へ返す。本番の配信には `Cross-Origin-Opener-Policy: same-origin` と `Cross-Origin-Embedder-Policy: require-corp` が要る。
 - モデル本体は `public/models/` の `swift-f0.onnx`、`crepe-tiny.onnx`、`nmp.onnx` である。入出力名を変えるときは、対応する `*.worker.ts` とライセンス文を一緒に見る。
 - Worklet は `public/capture-worklet.js` である。DOM や `src/` の import は使えない。
 - SwiftF0 の推論時間をメインスレッドが 1 秒に 1 回までコンソールへ出す既存のログを、新しいデバッグログの先例にしない。変更で足した `console.log` は残さない。
-- 音声も推定結果もこのブラウザの外へ出さない。ログイン、アップロード、MIDI ファイルの書き出しは、Issue が明示しない限り足さない。
+- 音声とピッチをこのブラウザの外へ出す相手は、サインインした利用者の Google Drive だけである。それ以外のログイン、アップロード、MIDI ファイルの書き出しは、Issue が明示しない限り足さない。アクセストークンはメモリだけに置き、localStorage にも IndexedDB にも残さない。クライアント ID の値とクライアントシークレットはリポジトリへ置かない。
 
 ## 4. データ・API・環境変数の変更ルール
 
-データベース、サーバー API、`.env` は無い。新しい永続化を足す変更は、Issue が明示していない限り Must として差し戻す。
+アプリ専用のサーバー API は無い。新しい永続化を足す変更は、Issue が明示していない限り Must として差し戻す。`.env` はローカル専用で、コミットしない。
 
 ブラウザ内の保存を変えるときは次を守る。
 
 - 設定は `localStorage` の `pitch-recorder-settings` だけである。キーを増やすときは、壊れた値や範囲外の値を捨て、他の項目は残す。
-- 録音は IndexedDB `pitch-recorder` の `files` と `blobs` だけである。一覧表示のために `blobs` まで読まない。
+- 録音は IndexedDB `pitch-recorder` の `files`、`blobs`、`pitches` である。一覧表示のために `blobs` と `pitches` の中身は読まない。
 - CSV の列は `time_s,detector,pitch_hz,midi,note,confidence,voiced` である。列を変えるときは、Issue の受け入れ条件と既存のダウンロードを突き合わせる。
 - 基準音 A4 の入力は 415〜466 Hz だけを受ける。音程の固定範囲に保存するのは MIDI 番号 0〜127 である。
 

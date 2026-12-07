@@ -5,3 +5,6 @@ public/ort/
 .vite/
 *.local
 .work/
+.env
+.env.*
+!.env.example

@@ -1,6 +1,6 @@
 # ピッチレコーダー
 
-ブラウザだけで動く音程レコーダーです。マイクの波形から基本周波数を推定し、直近 8 秒を一画面のグラフに描きます。初期の検出は ACF2+→Basic で、ほかの検出器は設定から選べます。音声も推定結果もサーバーへ送りません。
+ブラウザだけで動く音程レコーダーです。マイクの波形から基本周波数を推定し、直近 8 秒を一画面のグラフに描きます。初期の検出は ACF2+→Basic で、ほかの検出器は設定から選べます。音声も推定結果も、アプリ専用のサーバーへは送りません。利用者が保存を押したときだけ、その人の Google Drive へ録音とピッチのコピーを置けます。
 
 公開しているサイトは [https://uttne.github.io/recoding/](https://uttne.github.io/recoding/) で、公開の手順は [development.md](development.md) の「GitHub Pages」にあります。
 
@@ -51,9 +51,9 @@ mise をシェルに有効化している場合は `mise exec --` を外して `
 - 無音の点では音名が「–」になります。信頼度を出す検出器以外は、有音が「有音」、無音が「無音」です。ACF2+→Basic の大きな音名は、置き換え前の右端だけを見ます。Basic Pitch の重音で複数の音があるときは、音名を並べ、セントの位置に音の数を出します。
 - 帯の芯が音程です。太さは声部の中で音量に合わせて連続して変わります。およそ −48 dB 以下は芯だけ、−12 dB 以上がいちばん広がります。大きさのグラフは直近 8 秒の有音を点で示し、新しい点ほど濃くします。
 - 「グラフを消去」は画面上の点だけ消します。マイクは止めません。
-- 「CSV を保存」は、いまメモリにある点を `pitch.csv` としてダウンロードします。列は `time_s,detector,pitch_hz,midi,note,confidence,voiced` です。先頭に UTF-8 BOM を付けています。MIDI と音名は、保存した瞬間の A4 で計算します。Basic Pitch の重音は、同じ時刻の音を 1 行ずつ書きます。
-- 「録音を開始」から「録音を停止」までの音を、16 bit モノラル PCM の WAV として、このブラウザの IndexedDB に保存します。マイクを開いているだけでは保存しません。録音を始めるときにマイクが止まっていれば、そのボタンがマイクも開きます。録音を止めてもマイクは開いたままです。録音中はマイクを止められません。一覧は `files`、中身は `blobs` です。一覧を出すときに音声までは読みません。音は端末の中に残り、サーバーへは送りません。48 kHz で 1 分あたり約 5.8 MB です。
-- 広い画面ではグラフの右に録音の一覧があります。狭い画面では一覧を畳み、下の一覧アイコンで右から開きます。行を押すとその録音を選び、下の前へ・次へでも隣へ移ります。「再生」でスピーカーへ出しながら同じ検出器で音程を描きます。再生を始めると、それまで画面にあった点は消え、時刻は録音の先頭に戻ります。一覧が画面より長いときは、その欄だけがスクロールします。
+- 「CSV を保存」は、いまメモリにある点を `pitch.csv` としてダウンロードします。列は `time_s,detector,pitch_hz,midi,note,confidence,voiced` です。先頭に UTF-8 BOM を付けています。MIDI と音名は、保存した瞬間の A4 で計算します。Basic Pitch の重音は、同じ時刻の音を 1 行ずつ書きます。録音を止めたときに端末へ残す CSV も、同じ列と同じ大きさのフィルタです。`time_s` だけは、その録音の開始からの秒になります。
+- 「録音を開始」から「録音を停止」までの音を、16 bit モノラル PCM の WAV として、このブラウザの IndexedDB に保存します。止めたとき、その録音のピッチ CSV も同じデータベースへ残します。点は録音開始時のセッション時計以降だけを使い、グラフから落とす大きさのフィルタは CSV のダウンロードと同じです。マイクを開いているだけでは保存しません。録音を始めるときにマイクが止まっていれば、そのボタンがマイクも開きます。録音を止めてもマイクは開いたままです。録音中はマイクを止められません。一覧は `files`、音声は `blobs`、ピッチ CSV は `pitches` です。一覧を出すときに音声とピッチの中身は読みません。この変更より前の録音にはピッチが無く、空の CSV では埋めません。音は端末の中に残ります。48 kHz で 1 分あたり約 5.8 MB です。アプリ専用のサーバーへは送りません。
+- 広い画面ではグラフの右に録音の一覧があります。狭い画面では一覧を畳み、下の一覧アイコンで右から開きます。行を押すとその録音を選び、下の前へ・次へでも隣へ移ります。「再生」でスピーカーへ出しながら同じ検出器で音程を描きます。再生を始めると、それまで画面にあった点は消え、時刻は録音の先頭に戻ります。一覧が画面より長いときは、その欄だけがスクロールします。「Google Drive に保存」は、選んだ録音の WAV とピッチ CSV を、サインインした利用者のマイドライブ直下へ `{名前}.wav` と `{名前}.csv` として追加でコピーします。端末内の録音は残ります。削除しても Drive 側は消しません。クライアント ID が無いときは送らず、「クライアント ID が設定されていません」と出します。ピッチが端末に無い録音も送りません。
 - 「ダウンロード」は、選んだ録音を WAV、FLAC、MP3 のいずれかで保存します。WAV と FLAC は 16 bit のロスレスです。MP3 は 192 kbps です。FLAC は [libflacjs](https://github.com/mmig/libflac.js)（MIT、中身は BSD の libFLAC）、MP3 は [@breezystack/lamejs](https://github.com/shijinyu/lamejs)（LGPL-3.0 の LAME 移植）です。WAV はこのリポジトリで書いています。変換中も画面が止まらないよう、FLAC と MP3 は Worker で符号化します。
 - 点は最大約 20 万件まで保持し、超えると古い方から削って約 18 万件に戻します。
 
@@ -69,6 +69,7 @@ mise をシェルに有効化している場合は `mise exec --` を外して `
 mise.toml                 Node 22 と pnpm。使い方は docs/development.md
 package.json              npm scripts と依存
 package-lock.json         いまの依存を固定するロックファイル
+.env.example              VITE_GOOGLE_CLIENT_ID の空の見本。値は書かない
 vite.config.ts            @ エイリアス、開発サーバーのヘッダ、ONNX Runtime と FLAC wasm の配信
 index.html                画面の起点。script は /src/app/main.tsx
 components.json           shared/ui の置き場所。部品そのものは手で書いてある
@@ -82,13 +83,13 @@ src/app/main.tsx          React の起点。RecorderPage を描く
 src/app/styles/index.css  Tailwind と @theme の色
 src/pages/recorder/ui     一画面の組み立て
 src/widgets               header、footer、stage、settings、library
-src/features              microphone、record、playback、view、scale、pitch-axis、download、recording-library、metronome
+src/features              microphone、record、playback、view、scale、pitch-axis、download、recording-library、metronome、drive
 src/shared/ui             Button、IconButton、Dialog、Switch、Input、Label
 src/shared/lib            cn と、録音の長さの表示
 src/entities/session/model/session.ts       マイク、録音、再生、描画ループ、スナップショット
 src/entities/session/model/use-session.ts   スナップショットの購読
 src/entities/session/model/preferences.ts   設定の localStorage
-src/entities/recording/model                IndexedDB の録音ファイル
+src/entities/recording/model                IndexedDB の録音ファイルと、そのピッチ CSV
 src/entities/pitch/model                    ピッチ、帯、大きさ、スケール、音程の範囲。描画は requestAnimationFrame
 src/audio/pcm.ts          Float32 と 16 bit PCM
 src/audio/wav.ts          WAV の読み書き
@@ -114,4 +115,4 @@ src/onnxruntime-web-wasm.d.ts  wasm ビルドの型
 
 ## このアプリがやらないこと
 
-ログイン、録音ファイルのアップロード、MIDI ファイルの書き出し、ピッチの平滑化、Google Drive への保存は入っていません。和音を別々の音として出すのは Basic Pitch の重音だけです。音程は CSV、音声はこのブラウザの IndexedDB と、そこからの WAV / FLAC / MP3 です。検出の上限は画面で変えられます。初期値は ACF2+ と MPM が 4500 Hz、pYIN が 2000 Hz、SwiftF0 が 2093.75 Hz、Tiny-CREPE が約 2005 Hz、Basic Pitch が約 4186 Hz です。下限は検出器ごとに固定で、画面からは変えません。
+MIDI ファイルの書き出しとピッチの平滑化は入っていません。Google へのログインは、選んだ録音をその利用者の Google Drive にコピーするときだけです。アプリ専用のサーバーは置きません。和音を別々の音として出すのは Basic Pitch の重音だけです。音程の CSV と音声は、このブラウザの IndexedDB に残ります。そこから WAV / FLAC / MP3 をダウンロードでき、選んだ録音の WAV とピッチ CSV を利用者の Google Drive へ追加でコピーできます。検出の上限は画面で変えられます。初期値は ACF2+ と MPM が 4500 Hz、pYIN が 2000 Hz、SwiftF0 が 2093.75 Hz、Tiny-CREPE が約 2005 Hz、Basic Pitch が約 4186 Hz です。下限は検出器ごとに固定で、画面からは変えません。

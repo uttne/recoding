@@ -76,4 +76,20 @@ mise exec -- npm run build
 
 `PAGES_BASE` を消してから `mise exec -- npm run build` すると、`dist/index.html` のアセットは `/assets/` から読まれる。`/recoding/` を付けたときは `/recoding/` から読まれる。
 
-GitHub Pages は応答に `Cross-Origin-Opener-Policy` と `Cross-Origin-Embedder-Policy` を付けられない。開発サーバーと `vite preview` では、`vite.config.ts` が `Cross-Origin-Opener-Policy: same-origin` と `Cross-Origin-Embedder-Policy: require-corp` を付けている。Pages ではこのヘッダが付かないため、ONNX の検出器は初期化に失敗し得る。検出器の初期化は Pages 向けに変えていない。
+GitHub Pages は応答に `Cross-Origin-Opener-Policy` と `Cross-Origin-Embedder-Policy` を付けられない。開発サーバーと `vite preview` では、`vite.config.ts` が `Cross-Origin-Opener-Policy: same-origin` と `Cross-Origin-Embedder-Policy: require-corp` を付けている。Pages ではこのヘッダが付かないため、ONNX の検出器は初期化に失敗し得る。検出器の初期化は Pages 向けに変えていない。このヘッダは変えない。`same-origin` の `Cross-Origin-Opener-Policy` があると、Google の同意ポップアップが届かないことがある。公開している GitHub Pages には、このヘッダは付かない。
+
+## Google クライアント ID
+
+選んだ録音を利用者の Google Drive へコピーするとき、画面が読むのは `import.meta.env.VITE_GOOGLE_CLIENT_ID` だけである。前後の空白は捨て、空なら未設定である。未設定のときは Google も Drive も呼ばず、状態表示に「クライアント ID が設定されていません」と出す。
+
+ローカルでは、リポジトリ直下の `.env` に次の行を書く。値はこの文書にも、リポジトリのソース、テスト、ワークフローにも書かない。`.env` と `.env.*` は gitignore し、`.env.example` だけを空の値でコミットしてある。
+
+```text
+VITE_GOOGLE_CLIENT_ID=
+```
+
+Vite は `mise exec -- npm run dev` と `mise exec -- npm run build` でこのファイルを読む。
+
+公開ビルドは、GitHub の Repository variables `GOOGLE_CLIENT_ID` を読む。Environment variables ではない。ビルドジョブが `github-pages` 環境の外で走るためである。`.github/workflows/pages.yml` の Build が、既存の `PAGES_BASE` に加えて、この変数を `VITE_GOOGLE_CLIENT_ID` として渡す。値そのものはワークフローファイルに書かない。
+
+クライアントシークレットは使わない。アクセストークンはブラウザのメモリだけに置き、localStorage にも IndexedDB にも残さない。スコープは `https://www.googleapis.com/auth/drive.file` だけである。

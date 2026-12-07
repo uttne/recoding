@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { decodeWav } from "../../../audio/wav";
 import { floatToInt16 } from "../../../audio/pcm";
-import { deleteRecording, listRecordings, readRecording, saveRecording } from "./recordings";
+import { deleteRecording, listRecordings, readPitch, readRecording, saveRecording } from "./recordings";
 
 const when = new Date(2026, 10, 16, 0, 52, 10).getTime();
 
@@ -30,6 +30,27 @@ describe("recordings", () => {
     expect(await readRecording(newer.id)).toBeNull();
     expect((await listRecordings()).map((file) => file.id)).toEqual([older.id]);
     await deleteRecording(older.id);
+  });
+
+  it("stores the pitch csv beside the wav and keeps it out of the listing", async () => {
+    const csv = "\uFEFFtime_s,detector,pitch_hz,midi,note,confidence,voiced\n0.0000,acf2,440.00,69.000,A4,0.500,true\n";
+    const file = await saveRecording(Float32Array.of(0.25), 48_000, when, csv);
+    const listed = await listRecordings();
+    expect(listed).toEqual([{ id: file.id, name: file.name, createdAt: when, sampleRate: 48_000, frames: 1 }]);
+    expect(JSON.stringify(listed)).not.toContain("440.00");
+    expect(await readPitch(file.id)).toBe(csv);
+
+    const stored = await readRecording(file.id);
+    expect(stored?.frames).toBe(1);
+    await deleteRecording(file.id);
+    expect(await readPitch(file.id)).toBeNull();
+    expect(await readRecording(file.id)).toBeNull();
+  });
+
+  it("does not invent a pitch csv for a take saved without one", async () => {
+    const file = await saveRecording(Float32Array.of(0.25), 48_000, when);
+    expect(await readPitch(file.id)).toBeNull();
+    await deleteRecording(file.id);
   });
 
   it("adds a suffix when two takes share a timestamp", async () => {
